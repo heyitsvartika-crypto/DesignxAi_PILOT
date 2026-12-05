@@ -1,129 +1,119 @@
 /*
- * PIVOT — shared shell for every stage.
- * State persistence, persistent top bar + stepper, non-modal slide-over drawers (Saved, Profile),
- * provenance helpers (Match Signal, citation chips) and the 1–4 view-switch keys used in the concept film.
- * Each page sets <body data-stage="…" data-root="…"> (root = '' for index.html, '../' for /pages).
+ * PIVOT — shared shell for every stage (lo-fi wireframe build).
+ * State store (localStorage, try/catch), top bar + 6-step stepper, non-modal drawers
+ * (Saved, Profile & constraints), provenance helpers (AI draft / confirmed / citation chip),
+ * Match Signal component, and film keys 1–4.
+ * Each page sets <body data-stage="…" data-root="…"> (root '' for index.html, '../' for /pages).
  */
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'pivot.state.v1';
-  const DATA = window.PIVOT_DATA;
+  const STORAGE_KEY = 'pivot.lofi.v2';
+  const D = window.PIVOT_DATA;
+  const AI = window.PIVOT_AI;
   const DEFAULT_ROLE = 'urban-planner';
 
   const STAGES = [
-    { id: 'profile', label: 'Profile', path: 'pages/reflection.html' },
-    { id: 'map', label: 'Map', path: 'index.html' },
-    { id: 'report', label: 'Market Report', path: 'pages/market-report.html' },
-    { id: 'simulation', label: 'Simulation', path: 'pages/simulation.html' },
-    { id: 'roadmap', label: 'Roadmap', path: 'pages/roadmap.html' },
+    { id: 'onboarding', label: 'Onboarding', path: 'pages/onboarding.html' },
+    { id: 'reflection', label: 'Reflection', path: 'pages/reflection.html' },
+    { id: 'map', label: 'Bubble Map', path: 'index.html' },
+    { id: 'report', label: 'Market Report', path: 'pages/market-report.html', role: true },
+    { id: 'simulation', label: 'Simulation', path: 'pages/simulation.html', role: true },
+    { id: 'roadmap', label: 'Roadmap', path: 'pages/roadmap.html', role: true },
   ];
 
   const config = {
-    // OQ-09 is still in test: 'numeric' shows "84/100", 'band' shows Strong / Exploratory / Stretch.
+    // OQ-09 still in test: 'numeric' → "73/100", 'band' → "Strong signal". Toggle lives in the Profile drawer.
     matchSignalDisplay: 'numeric',
   };
 
   const CONSTRAINT_LABELS = {
-    hoursPerWeek: { 8: 'Keep current job · 8 hrs/wk', 15: 'Part-time · 15 hrs/wk', 40: 'Full-time / sabbatical' },
-    budgetRoute: { 'low-cost': 'Low-cost / portfolio-led', certifications: 'Targeted certifications', degree: 'Formal degree' },
-    targetGeo: { 'india-metro': 'India Metro', global: 'Global / remote' },
+    hours: { 8: 'Keep current job · 8 hrs/wk', 15: 'Part-time · 15 hrs/wk', 40: 'Full-time / sabbatical' },
+    budget: { 'low-cost': 'Low-cost / portfolio-led', certifications: 'Targeted certifications', degree: 'Formal degree' },
+    geo: { 'india-metro': 'India Metro', global: 'Global / remote' },
   };
 
   // ---------- State ----------
 
+  function sampleCaps() {
+    const story = D.sampleStories[0].text;
+    return AI.extractCapabilities(story).slice(0, 6).map((c, i) => ({
+      id: `sample-${i}`, capId: c.capId, label: c.label, origLabel: c.label,
+      status: 'confirmed', source: 'ai', evidence: c.evidence, phrase: c.phrase, storyIdx: 0, sample: true,
+    }));
+  }
+
   function defaults() {
     return {
-      // Stages 01–02 aren't built yet, so the prototype seeds a sample profile (Adi, concept-film persona).
-      isSample: true,
-      intentProfile: { context: 'choice', clarity: 'exploring', priorities: ['Impact', 'Income'] },
-      confirmedCapabilities: [
-        'Systems coordination',
-        'Stakeholder facilitation',
-        'Process redesign',
-        'Spatial & analytical thinking',
-        'Vendor negotiation',
-        'Team leadership',
-      ],
-      constraints: { hoursPerWeek: 8, budgetRoute: 'low-cost', targetGeo: 'india-metro' },
-      exploredRoles: [],
-      shortlist: [],
-      lastRole: null,
-      visitedStages: ['profile'],
-      quizResponses: {},
-      roadmapStepLocks: {},
-      ui: {},
+      isSample: true, // Adi, concept-film persona, until the user completes Onboarding/Reflection
+      onboarded: false,
+      intent: { context: null, clarity: null, urgency: null, currentRole: '', years: '', story: '', priorities: ['Impact', 'Income'], chips: [], skipped: {}, curiousRole: null, mode: 'explorer' },
+      constraints: { hours: 8, budget: 'low-cost', geo: 'india-metro' },
+      stories: [D.sampleStories[0].text, '', ''],
+      capabilities: sampleCaps(),
+      energy: {},
+      exploredRoles: [], shortlist: [], lastRole: null, directionRole: null,
+      quiz: {}, tonePrefs: {}, roadmap: {}, notes: '', visited: [], board: {}, map: null,
+      matchDisplay: 'numeric',
     };
   }
 
-  function loadState() {
+  function load() {
     const base = defaults();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return base;
-      const saved = JSON.parse(raw);
-      return Object.assign(base, saved, { ui: Object.assign(base.ui, saved.ui) });
+      return Object.assign(base, JSON.parse(raw));
     } catch (e) {
       return base;
     }
   }
 
-  let state = loadState();
+  let state = load();
+  config.matchSignalDisplay = state.matchDisplay || 'numeric';
   const listeners = [];
 
   function save() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      /* storage unavailable (private mode etc.) — state lives for this page only */
-    }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* storage blocked: state lives for this page */ }
   }
 
-  function update(mutator) {
+  function update(mutator, opts) {
     mutator(state);
     save();
-    listeners.forEach((fn) => fn(state));
+    if (!(opts && opts.silent)) listeners.forEach((fn) => fn(state));
+  }
+
+  function reset() {
+    try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* ignore */ }
+    window.location.href = url('pages/onboarding.html');
   }
 
   // ---------- Helpers ----------
 
   const root = document.body.dataset.root || '';
   const currentStage = document.body.dataset.stage;
+  const params = new URLSearchParams(window.location.search);
 
   function esc(str) {
-    return String(str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
+  const url = (path) => root + path;
+  const roleById = (id) => D.professions.find((p) => p.id === id);
 
-  function url(path) {
-    return root + path;
-  }
-
-  function roleById(id) {
-    return DATA.professions.find((p) => p.id === id);
+  function currentRole() {
+    const id = params.get('role') || (currentStage === 'roadmap' && state.directionRole) || state.lastRole || DEFAULT_ROLE;
+    return roleById(id) ? id : DEFAULT_ROLE;
   }
 
   function stageHref(id) {
-    const stage = STAGES.find((s) => s.id === id);
-    if (id === 'report') return url(`${stage.path}?role=${encodeURIComponent(state.lastRole || DEFAULT_ROLE)}`);
-    return url(stage.path);
-  }
-
-  function stageReachable(id) {
-    if (id === 'profile' || id === 'map') return true;
-    if (id === 'report') return state.exploredRoles.length > 0;
-    return state.visitedStages.includes(id);
-  }
-
-  function lockedHint(id) {
-    if (id === 'report') return 'Open a role on the map first';
-    if (id === 'simulation') return 'Open from a Market Report';
-    return 'Available after the Simulation';
+    const st = STAGES.find((s) => s.id === id);
+    if (st.role) return url(`${st.path}?role=${encodeURIComponent(currentStage && STAGES.find((s) => s.id === currentStage).role ? currentRole() : (state.lastRole || DEFAULT_ROLE))}`);
+    return url(st.path);
   }
 
   function markExplored(id) {
     update((s) => {
       if (!s.exploredRoles.includes(id)) s.exploredRoles.push(id);
-      if (!s.visitedStages.includes('report')) s.visitedStages.push('report');
       s.lastRole = id;
     });
   }
@@ -136,83 +126,94 @@
   function toggleShortlist(id) {
     update((s) => {
       const i = s.shortlist.indexOf(id);
-      if (i === -1) s.shortlist.push(id);
-      else s.shortlist.splice(i, 1);
+      if (i === -1) s.shortlist.push(id); else s.shortlist.splice(i, 1);
     });
+  }
+
+  // ---------- Provenance components (rule 4) ----------
+
+  // Source-backed data: subtle citation chip that expands inline (never a modal).
+  let citeSeq = 0;
+  function citeChip(c) {
+    c = c || {};
+    const m = D.meta;
+    const id = `cite-${++citeSeq}`;
+    return `<span class="cite"><button type="button" class="cite-chip" aria-expanded="false" aria-controls="${id}" title="Source-backed data — click for source">` +
+      `ⓘ ${esc(c.label || m.short)}</button>` +
+      `<span class="cite-pop" id="${id}" hidden><dl>` +
+      `<dt>Evidence</dt><dd>${esc(c.status || m.status)}</dd>` +
+      `<dt>Source</dt><dd>${esc(c.source || m.source)}</dd>` +
+      `<dt>Geography</dt><dd>${esc(c.geo || m.geography)}</dd>` +
+      `<dt>Date</dt><dd>${esc(c.date || m.date)}</dd>` +
+      `</dl><small>${esc(c.caveat || m.caveat)}</small></span></span>`;
+  }
+
+  function provTag(kind) {
+    return {
+      ai: '<span class="prov-tag tag-ai">AI draft</span>',
+      user: '<span class="prov-tag tag-user">✓ Confirmed by you</span>',
+      edited: '<span class="prov-tag tag-user">✎ Edited by you</span>',
+      self: '<span class="prov-tag tag-user">＋ Added by you</span>',
+      sample: '<span class="prov-tag tag-sample">Sample</span>',
+    }[kind] || '';
   }
 
   function formatMatch(n) {
-    const band = n >= 75 ? 'Strong' : n >= 55 ? 'Exploratory' : 'Stretch';
-    if (config.matchSignalDisplay === 'band') return { text: band, band, spoken: `${band} signal` };
-    return { text: `${n}/100`, band, spoken: `${n} out of 100` };
+    const band = AI.band(n);
+    if (config.matchSignalDisplay === 'band') return { text: band, band };
+    return { text: `${n}/100`, band };
   }
 
-  // Source-backed data: a subtle chip that expands inline to show source, date and geography.
-  let citeSeq = 0;
-  function citeChip(label) {
-    const meta = DATA.meta;
-    const id = `cite-${++citeSeq}`;
-    return `<span class="cite">` +
-      `<button type="button" class="cite-chip" aria-expanded="false" aria-controls="${id}">` +
-      `<span class="cite-i" aria-hidden="true">i</span>${esc(label || meta.short)}</button>` +
-      `<span class="cite-pop" id="${id}" role="note" hidden><dl>` +
-      `<div><dt>Evidence</dt><dd>${esc(meta.status)}</dd></div>` +
-      `<div><dt>Source</dt><dd>${esc(meta.source)}</dd></div>` +
-      `<div><dt>Geography</dt><dd>${esc(meta.geography)}</dd></div>` +
-      `<div><dt>Date</dt><dd>${esc(meta.date)}</dd></div>` +
-      `</dl><p>${esc(meta.caveat)}</p></span></span>`;
+  // Match Signal pill: always labelled AI estimate; expands inline to the 3 sub-scores (C-4 / OQ-09).
+  let msSeq = 0;
+  function matchSignal(match, opts) {
+    opts = opts || {};
+    const id = `ms-${++msSeq}`;
+    const f = formatMatch(match.overall);
+    const bar = (label, v, note) => `<div class="ms-row"><span>${label}</span><span class="ms-bar"><i style="width:${v}%"></i></span><b>${v}</b><small>${note}</small></div>`;
+    return `<span class="ms ${opts.compact ? 'ms-compact' : ''}"><button type="button" class="ms-pill prov-ai" aria-expanded="false" aria-controls="${id}">` +
+      `Match Signal <b>${esc(f.text)}</b> <span class="prov-tag tag-ai">AI estimate</span> ▾</button>` +
+      `<span class="ms-detail prov-ai" id="${id}" hidden>` +
+      bar('Skill overlap', match.skill, 'your confirmed capabilities vs. what the role needs') +
+      bar('Aspiration alignment', match.asp, 'your onboarding priorities + energy compass') +
+      bar('Risk-adjusted viability', match.viab, 'market size, AI resilience, target market') +
+      `<small class="ms-foot">A signal, not a verdict. Weights: 45 / 30 / 25. Change your capabilities or priorities and this moves.</small></span></span>`;
   }
 
-  function closeCitations(except) {
-    document.querySelectorAll('.cite-chip[aria-expanded="true"]').forEach((btn) => {
-      if (btn === except) return;
-      btn.setAttribute('aria-expanded', 'false');
-      document.getElementById(btn.getAttribute('aria-controls')).hidden = true;
-    });
+  // Rule 8 helper — upside never renders without a downside next to it.
+  function tradeOff(pros, cons, titles) {
+    titles = titles || ['Bull case', 'Bear case · what could go wrong'];
+    const li = (a) => a.map((x) => `<li>${x}</li>`).join('');
+    return `<div class="tradeoff"><div class="box"><h4>▲ ${titles[0]}</h4><ul>${li(pros)}</ul></div>` +
+      `<div class="box"><h4>▼ ${titles[1]}</h4><ul>${li(cons)}</ul></div></div>`;
   }
 
-  // ---------- Top bar ----------
+  // ---------- Top bar + stepper ----------
 
   function stepperHTML() {
     return STAGES.map((s, i) => {
-      const isCurrent = s.id === currentStage;
-      const reachable = isCurrent || stageReachable(s.id);
-      const cls = `step${isCurrent ? ' is-current' : ''}${reachable ? '' : ' is-locked'}`;
-      const inner = `<span class="step-num" aria-hidden="true">${i + 1}</span><span class="step-label">${s.label}</span>`;
-      if (isCurrent) return `<li><span class="${cls}" aria-current="step">${inner}</span></li>`;
-      if (!reachable) {
-        return `<li><span class="${cls}" aria-disabled="true" title="${lockedHint(s.id)}">${inner}` +
-          `<span class="visually-hidden"> — ${lockedHint(s.id)}</span></span></li>`;
-      }
-      return `<li><a class="${cls}" href="${stageHref(s.id)}">${inner}</a></li>`;
-    }).join('');
+      const cur = s.id === currentStage;
+      const visited = state.visited.includes(s.id);
+      const cls = `step${cur ? ' is-current' : ''}${visited && !cur ? ' is-visited' : ''}`;
+      const mark = visited && !cur ? '✓' : i + 1;
+      const inner = `<span class="step-num">${mark}</span>${s.label}`;
+      return cur ? `<li><span class="${cls}" aria-current="step">${inner}</span></li>` : `<li><a class="${cls}" href="${stageHref(s.id)}">${inner}</a></li>`;
+    }).join('<li class="step-sep" aria-hidden="true">—</li>');
   }
 
   function renderTopbar() {
     const bar = document.getElementById('pivot-topbar');
     if (!bar) return;
-    const idx = STAGES.findIndex((s) => s.id === currentStage);
     bar.innerHTML =
-      `<a class="brand" href="${url('index.html')}" aria-label="PIVOT — back to your map">PIVOT</a>` +
+      `<a class="brand" href="${url('index.html')}" title="Back to your Bubble Map">PIVOT</a>` +
       `<nav class="stepper" aria-label="Journey progress"><ol>${stepperHTML()}</ol></nav>` +
-      `<p class="stepper-compact"><span class="visually-hidden">Step </span>${idx + 1}<span aria-hidden="true"> / </span>` +
-      `<span class="visually-hidden"> of </span>${STAGES.length} · ${STAGES[idx].label}</p>` +
       `<div class="topbar-actions">` +
-      `<button type="button" class="pill" data-drawer-open="shortlist" aria-expanded="false" aria-controls="pivot-drawer">` +
-      `Saved · <span data-saved-count>${state.shortlist.length}</span></button>` +
-      `<button type="button" class="pill pill-profile" data-drawer-open="profile" aria-expanded="false" aria-controls="pivot-drawer">` +
-      `<span class="pill-dot" aria-hidden="true"></span><span class="pill-long">Profile &amp; constraints</span><span class="pill-short">Profile</span></button>` +
-      `</div>`;
+      (state.isSample ? `<span class="prov-tag tag-sample" title="Seeded sample profile (Adi) — complete Onboarding + Reflection to replace it">Sample profile</span>` : '') +
+      `<button type="button" class="btn sm" data-drawer-open="shortlist">★ Saved · <span data-saved-count>${state.shortlist.length}</span></button>` +
+      `<button type="button" class="btn sm" data-drawer-open="profile">Profile &amp; constraints</button></div>`;
   }
 
-  function refreshTopbar() {
-    const ol = document.querySelector('#pivot-topbar .stepper ol');
-    if (ol) ol.innerHTML = stepperHTML();
-    const count = document.querySelector('[data-saved-count]');
-    if (count) count.textContent = state.shortlist.length;
-  }
-
-  // ---------- Drawers (non-modal slide-overs; only one open at a time, never stacked) ----------
+  // ---------- Drawers (non-modal slide-over; one at a time, never stacked) ----------
 
   let drawer = null;
   let drawerTrigger = null;
@@ -221,63 +222,46 @@
     if (drawer) return drawer;
     drawer = document.createElement('aside');
     drawer.className = 'drawer';
-    drawer.id = 'pivot-drawer';
     drawer.hidden = true;
-    drawer.setAttribute('aria-labelledby', 'drawer-title');
-    drawer.innerHTML =
-      `<header class="drawer-head"><h2 id="drawer-title"></h2>` +
-      `<button type="button" class="btn-ghost icon-btn" data-drawer-close aria-label="Close panel">×</button></header>` +
-      `<div class="drawer-body"></div>`;
+    drawer.innerHTML = `<header class="drawer-head"><h2 id="drawer-title"></h2><button type="button" class="btn sm" data-drawer-close>Close ×</button></header><div class="drawer-body"></div>`;
     document.body.appendChild(drawer);
     return drawer;
   }
 
   function shortlistBody() {
     const items = state.shortlist.map(roleById).filter(Boolean);
-    if (!items.length) {
-      return `<p class="drawer-empty">Nothing saved yet.</p>` +
-        `<p class="drawer-note">Use <strong>Save</strong> in the List View or on a Market Report to keep roles here for later comparison.</p>`;
-    }
-    return `<ul class="saved-list">${items.map((r) =>
-      `<li class="saved-item"><div><p class="saved-title">${esc(r.title)}</p>` +
-      `<p class="saved-meta">Ring ${r.ring} · ${DATA.rings[r.ring].name}</p></div>` +
-      `<div class="saved-actions"><a class="btn-ghost sm" href="${url(`pages/market-report.html?role=${r.id}`)}" data-open-role="${r.id}">Open report →</a>` +
-      `<button type="button" class="btn-ghost sm" data-unsave="${r.id}">Remove<span class="visually-hidden"> ${esc(r.title)}</span></button></div></li>`
-    ).join('')}</ul>`;
+    if (!items.length) return `<p class="muted">Nothing saved yet. Drag a bubble onto the Saved tray on the map, or use ☆ Save on a report.</p>`;
+    return `<ul class="plain-list">${items.map((r) => {
+      const sc = AI.scoreRole(r, state);
+      return `<li class="saved-item"><div><b>${esc(r.title)}</b><br><small class="muted">Ring ${sc.ring} · ${D.rings[sc.ring].name} · Match ${formatMatch(sc.match.overall).text}</small></div>` +
+        `<div class="row"><a class="btn sm" href="${url(`pages/market-report.html?role=${r.id}`)}" data-open-role="${r.id}">Open →</a>` +
+        `<button type="button" class="btn sm" data-unsave="${r.id}">Remove</button></div></li>`;
+    }).join('')}</ul>`;
   }
 
   function profileBody() {
     const c = state.constraints;
-    return (state.isSample
-      ? `<p class="drawer-note">Sample profile — Onboarding and Reflection aren't built yet, so these strengths are seeded examples.</p>`
-      : '') +
-      `<h3 class="drawer-h">Strengths you confirmed</h3>` +
-      `<ul class="chip-list">${state.confirmedCapabilities.map((cap) =>
-        `<li class="chip prov-user"><span aria-hidden="true">✓</span> ${esc(cap)}</li>`).join('')}</ul>` +
-      `<p class="prov-caption">Solid teal = confirmed by you. These sit at the centre of your map.</p>` +
-      `<h3 class="drawer-h">Constraints</h3>` +
-      `<dl class="kv">` +
-      `<div><dt>Time</dt><dd>${esc(CONSTRAINT_LABELS.hoursPerWeek[c.hoursPerWeek] || `${c.hoursPerWeek} hrs/wk`)}</dd></div>` +
-      `<div><dt>Budget route</dt><dd>${esc(CONSTRAINT_LABELS.budgetRoute[c.budgetRoute] || c.budgetRoute)}</dd></div>` +
-      `<div><dt>Target market</dt><dd>${esc(CONSTRAINT_LABELS.targetGeo[c.targetGeo] || c.targetGeo)}</dd></div>` +
-      `</dl>` +
-      `<a class="btn-ghost" href="${url('pages/reflection.html')}">Edit in Reflection →</a>`;
+    const caps = AI.confirmedCaps(state);
+    const sel = (k, opts) => `<select data-constraint="${k}">${Object.keys(opts).map((v) => `<option value="${v}" ${String(c[k]) === v ? 'selected' : ''}>${esc(opts[v])}</option>`).join('')}</select>`;
+    return (state.isSample ? `<p class="note">Sample profile (Adi). Complete Onboarding and Reflection to replace it with yours.</p>` : '') +
+      `<h3>Capabilities at the centre of your map</h3>` +
+      (caps.length ? `<ul class="chip-row">${caps.map((cap) => `<li class="chip prov-user">${esc(cap.label)}</li>`).join('')}</ul>` : `<p class="muted">None confirmed yet.</p>`) +
+      `<p><a class="btn sm" href="${url('pages/reflection.html')}">Edit in Reflection →</a></p>` +
+      `<h3>Priorities</h3><p>${esc((state.intent.priorities || []).join(' · ') || 'Not shared')}</p>` +
+      `<h3>Constraints <small class="muted">(changes ripple to Report + Roadmap)</small></h3>` +
+      `<label class="field">Time ${sel('hours', CONSTRAINT_LABELS.hours)}</label>` +
+      `<label class="field">Budget &amp; route ${sel('budget', CONSTRAINT_LABELS.budget)}</label>` +
+      `<label class="field">Target market ${sel('geo', CONSTRAINT_LABELS.geo)}</label>` +
+      `<h3>Prototype settings</h3>` +
+      `<label class="field">Match Signal display (OQ-09) <select data-matchdisplay><option value="numeric" ${config.matchSignalDisplay === 'numeric' ? 'selected' : ''}>Numeric (73/100)</option><option value="band" ${config.matchSignalDisplay === 'band' ? 'selected' : ''}>Qualitative band</option></select></label>` +
+      `<p><button type="button" class="btn sm" data-reset>Reset prototype (clear all answers)</button></p>`;
   }
 
-  const PANELS = {
-    shortlist: { title: 'Saved roles', body: shortlistBody },
-    profile: { title: 'Your profile & constraints', body: profileBody },
-  };
+  const PANELS = { shortlist: { title: 'Saved roles', body: shortlistBody }, profile: { title: 'Profile & constraints', body: profileBody } };
 
-  function renderDrawerBody() {
+  function renderDrawer() {
     if (!drawer || drawer.hidden) return;
     drawer.querySelector('.drawer-body').innerHTML = PANELS[drawer.dataset.panel].body();
-  }
-
-  function setTriggersExpanded(name) {
-    document.querySelectorAll('[data-drawer-open]').forEach((btn) => {
-      btn.setAttribute('aria-expanded', String(btn.dataset.drawerOpen === name));
-    });
   }
 
   function openDrawer(name, trigger) {
@@ -285,88 +269,70 @@
     drawer.dataset.panel = name;
     drawer.querySelector('#drawer-title').textContent = PANELS[name].title;
     drawer.hidden = false;
-    renderDrawerBody();
-    requestAnimationFrame(() => drawer.classList.add('is-open'));
-    setTriggersExpanded(name);
+    renderDrawer();
     drawerTrigger = trigger || null;
-    drawer.querySelector('[data-drawer-close]').focus();
   }
 
   function closeDrawer() {
     if (!drawer || drawer.hidden) return;
-    drawer.classList.remove('is-open');
-    setTriggersExpanded(null);
-    const panel = drawer.dataset.panel;
-    setTimeout(() => {
-      if (drawer.dataset.panel === panel && !drawer.classList.contains('is-open')) drawer.hidden = true;
-    }, 220);
+    drawer.hidden = true;
     if (drawerTrigger && document.contains(drawerTrigger)) drawerTrigger.focus();
-    drawerTrigger = null;
   }
 
   // ---------- Global events ----------
 
   document.addEventListener('click', (e) => {
     const t = e.target;
-
     const cite = t.closest('.cite-chip');
     if (cite) {
+      const pop = document.getElementById(cite.getAttribute('aria-controls'));
       const open = cite.getAttribute('aria-expanded') === 'true';
-      closeCitations(cite);
       cite.setAttribute('aria-expanded', String(!open));
-      document.getElementById(cite.getAttribute('aria-controls')).hidden = open;
+      pop.hidden = open;
       return;
     }
-    if (!t.closest('.cite-pop')) closeCitations();
-
+    const ms = t.closest('.ms-pill');
+    if (ms) {
+      const det = document.getElementById(ms.getAttribute('aria-controls'));
+      const open = ms.getAttribute('aria-expanded') === 'true';
+      ms.setAttribute('aria-expanded', String(!open));
+      det.hidden = open;
+      return;
+    }
     const opener = t.closest('[data-drawer-open]');
     if (opener) {
       const name = opener.dataset.drawerOpen;
-      if (drawer && !drawer.hidden && drawer.dataset.panel === name && drawer.classList.contains('is-open')) closeDrawer();
-      else openDrawer(name, opener);
+      if (drawer && !drawer.hidden && drawer.dataset.panel === name) closeDrawer(); else openDrawer(name, opener);
       return;
     }
-    if (t.closest('[data-drawer-close]')) {
-      closeDrawer();
+    if (t.closest('[data-drawer-close]')) { closeDrawer(); return; }
+    if (t.closest('[data-reset]')) {
+      if (window.confirm('Clear every answer in this prototype and start again from Onboarding?')) reset();
       return;
     }
-
     const roleLink = t.closest('[data-open-role]');
-    if (roleLink) {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) {
-        markExplored(roleLink.dataset.openRole);
-        return;
-      }
-      e.preventDefault();
-      openRole(roleLink.dataset.openRole);
-      return;
-    }
-
+    if (roleLink) { e.preventDefault(); openRole(roleLink.dataset.openRole); return; }
     const saveBtn = t.closest('[data-save]');
-    if (saveBtn) {
-      const id = saveBtn.dataset.save;
-      toggleShortlist(id);
-      // Lists re-render on change; keep keyboard focus on the same control.
-      const again = document.querySelector(`[data-save="${id}"]`);
-      if (again) again.focus();
+    if (saveBtn) { toggleShortlist(saveBtn.dataset.save); return; }
+    const unsave = t.closest('[data-unsave]');
+    if (unsave) toggleShortlist(unsave.dataset.unsave);
+  });
+
+  document.addEventListener('change', (e) => {
+    const k = e.target.dataset && e.target.dataset.constraint;
+    if (k) {
+      const v = k === 'hours' ? Number(e.target.value) : e.target.value;
+      update((s) => { s.constraints[k] = v; });
       return;
     }
-
-    const unsave = t.closest('[data-unsave]');
-    if (unsave) {
-      toggleShortlist(unsave.dataset.unsave);
-      const first = drawer && drawer.querySelector('[data-unsave], [data-drawer-close]');
-      if (first) first.focus();
+    if (e.target.matches && e.target.matches('[data-matchdisplay]')) {
+      config.matchSignalDisplay = e.target.value;
+      update((s) => { s.matchDisplay = e.target.value; });
     }
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      if (document.querySelector('.cite-chip[aria-expanded="true"]')) closeCitations();
-      else closeDrawer();
-      return;
-    }
-    // Concept-film view switching: 1 Map · 2 Market Report · 3 Simulation · 4 Roadmap.
+    if (e.key === 'Escape') { closeDrawer(); return; }
     if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
     const target = { 1: 'map', 2: 'report', 3: 'simulation', 4: 'roadmap' }[e.key];
@@ -374,34 +340,19 @@
   });
 
   listeners.push(() => {
-    refreshTopbar();
-    renderDrawerBody();
+    renderTopbar();
+    renderDrawer();
   });
 
-  if (currentStage && !state.visitedStages.includes(currentStage)) {
-    update((s) => s.visitedStages.push(currentStage));
-  }
+  if (currentStage && !state.visited.includes(currentStage)) update((s) => s.visited.push(currentStage));
   renderTopbar();
 
   window.PIVOT = {
-    config,
-    get state() {
-      return state;
-    },
-    update,
-    on: (fn) => listeners.push(fn),
-    esc,
-    url,
-    roleById,
-    stageHref,
-    openRole,
-    markExplored,
-    toggleShortlist,
+    D, AI, config, STAGES, CONSTRAINT_LABELS, params,
+    get state() { return state; },
+    update, on: (fn) => listeners.push(fn),
+    esc, url, roleById, currentRole, stageHref, openRole, markExplored, toggleShortlist,
     isSaved: (id) => state.shortlist.includes(id),
-    isVisited: (id) => state.exploredRoles.includes(id),
-    formatMatch,
-    citeChip,
-    openDrawer,
-    closeDrawer,
+    citeChip, provTag, formatMatch, matchSignal, tradeOff, openDrawer, closeDrawer,
   };
 })();
