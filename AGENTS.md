@@ -17,6 +17,7 @@ A calm, evidence-led career-transition platform for mid-career professionals.
 6. **Every spatial view (Bubble Map, Whiteboard) needs a List View toggle** for accessibility — not optional.
 7. **Never output a directive verdict** (no "You should become X"). Language stays: "Match Signal," "Trade-offs to Weigh," "Draft for Your Review."
 8. **Always pair pros with cons** — no feature shows upside without an honest Bear Case/risk alongside it.
+9. **This is a prototype, not production.** Do NOT build authentication, user databases, backend security, scalability, or data persistence beyond what's needed to demo the flow. Focus entirely on UI, interaction, visual design, and the AI-usage concept. Fake/mock any data needed (e.g. hardcoded sample profiles) rather than building real infrastructure.
 
 ## Visual system
 - Dark studio surface: `#0b0b0d` / `#0e0e10` | Warm whiteboard surface: `#f6f4ef`
