@@ -128,7 +128,7 @@
   function demoPanel(st) {
     const d = st.demo || {};
     const when = d.recordedAt ? new Date(d.recordedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
-    const canRecord = st.keys && st.keys.gemini;
+    const canRecord = st.keys && st.keys.gemini && (st.demo || {}).canRecord !== false; // not on Vercel: its files are read-only
     const rec = d.recording != null;
     return `<div class="ai-banner"><span><b>Demo recording</b> · ${when ? `${d.entries} recorded answers from ${esc(when)} — replays in Cached mode, no keys needed` : 'none yet'}${rec ? ` · <b>● recording (${d.recording} answers so far)</b>` : ''}${recNote ? ` · ${esc(recNote)}` : ''}${!rec && canRecord ? ' · <small class="muted">Recording saves every AI answer until you press Save; see docs/DEMO_SCRIPT.md</small>' : ''}</span><span class="spacer"></span>` +
       (d.hasState ? '<button type="button" class="btn sm" data-demo-load>Load demo journey</button>' : '') +

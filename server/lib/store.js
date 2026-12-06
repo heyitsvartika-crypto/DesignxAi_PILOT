@@ -4,7 +4,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { ROOT } = require('./env');
 
-const CACHE_DIR = path.join(ROOT, 'server', 'cache');
+// Vercel's bundle is read-only: cache answers in /tmp there (lost between cold starts; the demo recording still replays)
+const CACHE_DIR = process.env.VERCEL ? path.join(require('os').tmpdir(), 'pivot-cache') : path.join(ROOT, 'server', 'cache');
 // Committed demo recording: one clean journey's answers, replayed in Cached mode on any machine (no keys needed).
 const DEMO_DIR = path.join(ROOT, 'server', 'demo');
 const DEMO_STATE = path.join(DEMO_DIR, 'state.json');
@@ -33,7 +34,7 @@ function cacheSet(key, value) {
 // ---------- demo recording ----------
 function demoInfo() {
   const m = readJSON(DEMO_MANIFEST);
-  return { available: !!m, recordedAt: m && m.recordedAt, entries: m ? m.entries : 0, hasState: fs.existsSync(DEMO_STATE), recording: recording ? recording.keys.size : null };
+  return { available: !!m, recordedAt: m && m.recordedAt, entries: m ? m.entries : 0, hasState: fs.existsSync(DEMO_STATE), recording: recording ? recording.keys.size : null, canRecord: !process.env.VERCEL };
 }
 function recordStart() { recording = { keys: new Set(), at: new Date().toISOString() }; return demoInfo(); }
 function recordSave(state) {

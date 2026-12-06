@@ -80,8 +80,12 @@ async function api(req, res, url) {
   return send(res, 404, { error: 'not found' });
 }
 
-http.createServer(async (req, res) => {
+// One handler for both hosts: the local server below, and the Vercel function (api/index.js).
+async function handle(req, res) {
   const url = new URL(req.url, `http://localhost:${PORT}`);
+  // On Vercel, rewrites pass the original path as ?__p= (see vercel.json)
+  const orig = url.searchParams.get('__p');
+  if (orig) { url.pathname = orig; url.searchParams.delete('__p'); }
   if (url.pathname.startsWith('/api/')) {
     try { return await api(req, res, url); } catch (e) { return send(res, 500, { error: e.message }); }
   }
@@ -100,7 +104,10 @@ http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': `${TYPES[path.extname(file)] || 'application/octet-stream'}; charset=utf-8`, 'Cache-Control': 'no-store' });
     res.end(data);
   });
-}).listen(PORT, '127.0.0.1', async () => {
+}
+module.exports = handle;
+
+if (require.main === module) http.createServer(handle).listen(PORT, '127.0.0.1', async () => {
   const k = svc.keyStatus();
   console.log(`PIVOT prototype + AI proxy on http://localhost:${PORT}`);
   console.log(`Keys: ${Object.entries(k).map(([n, v]) => `${n} ${v ? '✓' : '✗'}`).join(' · ')}`);
