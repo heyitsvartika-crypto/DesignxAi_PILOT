@@ -116,6 +116,27 @@
     window.location.href = url('pages/onboarding.html');
   }
 
+  // Demo journey: restores the recorded profile + results (server/demo/state.json) and switches to Cached mode,
+  // so every recorded AI answer replays exactly — on any machine, with or without API keys.
+  async function loadDemo() {
+    try {
+      const r = await fetch('/api/demo/state');
+      if (!r.ok) throw new Error((await r.json()).error || `HTTP ${r.status}`);
+      const { state: s } = await r.json();
+      // Keep the recorded inputs (profile, stories, confirmed capabilities); drop the AI results, so each
+      // stage re-runs on screen and replays from the recording — every call then shows in the AI Inspector.
+      delete s.aiMap; delete s.reports; delete s.sims; delete s.chats;
+      Object.assign(s, { quiz: {}, roadmap: {}, tonePrefs: {}, board: {}, shortlist: [], exploredRoles: [], lastRole: null, directionRole: null });
+      // starting constraints of the recording; keep the object's other fields (e.g. incomeFloor) — prompts must match byte for byte
+      s.constraints = Object.assign(s.constraints || {}, { hours: 8, budget: 'low-cost', geo: 'india-metro' });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+      if (LIVE) { LIVE.setMode('cached'); LIVE.clearLog(); }
+      window.location.href = url('index.html?generate=1');
+    } catch (e) {
+      window.alert(`Couldn't load the demo journey: ${e.message}. It needs the local server (node server/ai-proxy.js).`);
+    }
+  }
+
   // ---------- Helpers ----------
 
   const root = document.body.dataset.root || '';
@@ -284,7 +305,7 @@
       `<label class="field">Target market ${sel('geo', CONSTRAINT_LABELS.geo)}</label>` +
       `<h3>Prototype settings</h3>` +
       `<label class="field">Match Signal display (OQ-09) <select data-matchdisplay><option value="numeric" ${config.matchSignalDisplay === 'numeric' ? 'selected' : ''}>Numeric (73/100)</option><option value="band" ${config.matchSignalDisplay === 'band' ? 'selected' : ''}>Qualitative band</option></select></label>` +
-      `<p><button type="button" class="btn sm" data-reset>Reset prototype (clear all answers)</button></p>`;
+      `<p><button type="button" class="btn sm" data-reset>Reset prototype (clear all answers)</button> <button type="button" class="btn sm" data-demo-load title="Replays one recorded live journey (Cached mode) — works without API keys">Load demo journey</button></p>`;
   }
 
   // ---------- AI Inspector (X1): every AI call, its prompt, output, provider, latency and guardrails ----------
@@ -394,6 +415,10 @@
     if (t.closest('[data-aiclear]') && LIVE) { LIVE.clearLog(); return; }
     const sum = t.closest('.ai-entry > summary');
     if (sum) { const id = sum.parentElement.dataset.entry; setTimeout(() => { if (sum.parentElement.open) openEntries.add(id); else openEntries.delete(id); }, 0); return; }
+    if (t.closest('[data-demo-load]')) {
+      if (window.confirm('Replace your answers with the recorded demo journey?')) loadDemo();
+      return;
+    }
     if (t.closest('[data-reset]')) {
       if (window.confirm('Clear every answer in this prototype and start again from Onboarding?')) reset();
       return;
@@ -448,7 +473,7 @@
     esc, url, roleById, currentRole, stageHref, openRole, markExplored, toggleShortlist,
     isSaved: (id) => state.shortlist.includes(id),
     citeChip, provTag, formatMatch, matchSignal, tradeOff, openDrawer, closeDrawer,
-    LIVE, aiWorking, applyAIMap, normaliseRole, GENERIC_CONTEXT,
+    LIVE, aiWorking, applyAIMap, normaliseRole, GENERIC_CONTEXT, loadDemo,
     taxonomy: () => Object.keys(D.CAPS).map((id) => ({ id, label: D.CAPS[id] })),
   };
 })();

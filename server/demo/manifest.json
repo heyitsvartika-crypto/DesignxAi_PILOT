@@ -1,0 +1,23 @@
+{
+ "recordedAt": "2026-12-06T20:52:21.583Z",
+ "startedAt": "2026-12-06T20:48:18.852Z",
+ "entries": 92,
+ "counts": {
+  "llm-A1": 1,
+  "llm-B1": 1,
+  "llm-B2": 1,
+  "svc": 25,
+  "emb": 49,
+  "llm-C1": 1,
+  "llm-C4": 1,
+  "llm-D3": 1,
+  "llm-D5": 2,
+  "llm-E5": 3,
+  "llm-E3": 1,
+  "llm-E1": 1,
+  "llm-E6": 1,
+  "llm-F1": 2,
+  "llm-F3": 1,
+  "llm-F5": 1
+ }
+}

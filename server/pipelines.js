@@ -151,7 +151,7 @@ async function map(body, ctx) {
 async function report(body, ctx) {
   const T = tracker();
   const role = body.role; const term = role.searchTerm || role.title;
-  const ad = (endpoint, params, label) => settle(T.svc({ useCase: 'D1', name: `${U.D1.name} · ${label}`, stage: U.D1.stage, kind: 'data', provider: 'Adzuna (India)', request: `jobs/in/${endpoint}?what=${term}`, fn: () => svc.adzuna(endpoint, Object.assign({ what: term }, params)) }, ctx));
+  const ad = (endpoint, params, label) => settle(T.svc({ useCase: 'D1', name: `${U.D1.name} · ${label}`, stage: U.D1.stage, kind: 'data', provider: 'Adzuna (India)', request: `jobs/in/${endpoint}?what=${term}`, fn: () => svc.adzuna(endpoint, Object.assign({ what: term }, params)).then((v) => Object.assign({ _fetched: new Date().toISOString().slice(0, 10) }, v)) }, ctx));
   const q = [
     `${role.title} jobs India demand growth outlook 2026`,
     `${role.title} India salary qualifications skills required career change`,
@@ -164,7 +164,8 @@ async function report(body, ctx) {
   ]);
 
   // D1 — turn raw Adzuna responses into report numbers
-  const market = { source: 'Adzuna India · advertised job listings', date: new Date().toISOString().slice(0, 10), ok: false };
+  // the date comes from the (cached) response, so a replay on another day builds the identical prompt
+  const market = { source: 'Adzuna India · advertised job listings', date: (search.ok && search.v._fetched) || new Date().toISOString().slice(0, 10), ok: false };
   if (search.ok) {
     market.ok = true; market.count = search.v.count; market.mean = search.v.mean;
     market.sample = (search.v.results || []).slice(0, 6).map((j) => ({ title: j.title, company: j.company && j.company.display_name, location: j.location && j.location.display_name, url: j.redirect_url, created: j.created }));

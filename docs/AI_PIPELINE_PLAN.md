@@ -217,7 +217,7 @@ Phases 1 and 2 are the highest-value showcase pieces. Phase 3 is the most ambiti
 | 4 · Simulation + Roadmap (E1–E6, F1–F5) | Built · fallback + synthetic render checked |
 | 5 · AI map page (X3), offline check, process logs (X5) | Built · offline sweep passed |
 | Live verification with real keys, threshold tuning | Done 6 Dec. Full journey run live; fixes listed in the verification log |
-| Recorded demo cache | Builds automatically in `server/cache/` while you click through (git-ignored). Run the journey once before the demo, then use Cached mode |
+| Recorded demo journey | Done 7 Dec. `server/demo/` (committed, 92 answers) replays the whole journey in Cached mode with **no keys**. Verified on a no-keys server. Clicks and re-recording steps: `docs/DEMO_SCRIPT.md` |
 | Pexels key (moodboard photos) | Optional, not set. Photos stay placeholders |
 
 Live notes: the primary LLM is `gemini-3.5-flash-lite` (1–3 s per call). The full flash models were too slow on the free tier. Embedding coverage uses best match ≥ 0.80 (`EMBED_THRESHOLD`, `EMBED_MARGIN` in `.env` to tune). Before a demo, clear old runs with the AI Inspector's clear button so the AI map counts only that session.

@@ -84,7 +84,8 @@
     const card = (u) => {
       const none = u.kind === 'none';
       const n = calls(u.id).length;
-      const state = none ? '<span class="pb pb-off">⚙ no AI by design</span>' : liveOK(u.id) ? `<span class="pb">✦ live · ${n} call${n === 1 ? '' : 's'}</span>` : fellBack(u.id) ? '<span class="pb pb-off">⚙ ran on fallback</span>' : '<span class="muted" style="font-size:11px">not run yet</span>';
+      const replayed = n && calls(u.id).every((e) => e.cached);
+      const state = none ? '<span class="pb pb-off">⚙ no AI by design</span>' : liveOK(u.id) ? `<span class="pb" title="${replayed ? 'Every call this session was served from the cache or the demo recording' : 'Called the live service this session'}">✦ ${replayed ? 'replayed' : 'live'} · ${n} call${n === 1 ? '' : 's'}</span>` : fellBack(u.id) ? '<span class="pb pb-off">⚙ ran on fallback</span>' : '<span class="muted" style="font-size:11px">not run yet</span>';
       const g = GUARDS[u.id];
       const prompt = u.kind === 'llm' ? `<a href="/prompts/${esc(u.id)}.md" target="_blank" rel="noopener" style="font-size:12px">prompt →</a>` : '';
       return `<div class="aim-card ${none ? '' : 'prov-ai'}"><div class="row"><span class="src-id">${esc(u.id)}</span><b>${esc(u.name)}</b><span class="spacer"></span>${u.level != null ? `<span class="aim-lvl" title="${esc(LADDER[u.level][1])}">L${u.level}</span>` : ''}</div>` +
@@ -102,6 +103,7 @@
       `<div class="kpi"><div class="l">AI calls this session</div><div class="v">${log.filter((e) => !e.noAI && !e.fallback && e.ok).length}</div><small>${log.filter((e) => e.fallback).length} fell back to offline rules</small></div>` +
       `<div class="kpi"><div class="l">Guardrail interventions</div><div class="v">${guardHits}</div><small>times code corrected or blocked an AI output</small></div></div>` +
       `<div class="ai-banner"><span>Mode:</span>${['live', 'cached', 'offline'].map((m) => `<button type="button" class="btn sm" data-mode="${m}" aria-pressed="${LIVE.mode === m}">${{ live: 'Live — always call the models', cached: 'Cached — replay recorded answers when available', offline: 'Offline — rule-based fallback only' }[m]}</button>`).join('')}<span class="spacer"></span><button type="button" class="btn sm" data-open-inspector>✦ Open the AI Inspector</button></div>` +
+      demoPanel(st) +
 
       `<h2>The pipeline, stage by stage</h2>` +
       STAGE_ORDER.map(([n, label, sub]) => {
@@ -121,7 +123,35 @@
       `<p><a class="btn sm" href="/docs/AI_PIPELINE_PLAN.md" target="_blank" rel="noopener">Read the AI pipeline plan →</a></p></div>`;
   }
 
-  app.addEventListener('click', (e) => {
+  // Demo recording: anyone can load it; recording needs the keys (it calls the live services).
+  let recNote = '';
+  function demoPanel(st) {
+    const d = st.demo || {};
+    const when = d.recordedAt ? new Date(d.recordedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+    const canRecord = st.keys && st.keys.gemini;
+    const rec = d.recording != null;
+    return `<div class="ai-banner"><span><b>Demo recording</b> · ${when ? `${d.entries} recorded answers from ${esc(when)} — replays in Cached mode, no keys needed` : 'none yet'}${rec ? ` · <b>● recording (${d.recording} answers so far)</b>` : ''}${recNote ? ` · ${esc(recNote)}` : ''}${!rec && canRecord ? ' · <small class="muted">Recording saves every AI answer until you press Save; see docs/DEMO_SCRIPT.md</small>' : ''}</span><span class="spacer"></span>` +
+      (d.hasState ? '<button type="button" class="btn sm" data-demo-load>Load demo journey</button>' : '') +
+      (canRecord ? (rec ? '<button type="button" class="btn sm" data-demo-save>■ Save recording</button>' : '<button type="button" class="btn sm" data-demo-start>● Start recording</button>') : '') +
+      `</div>`;
+  }
+  async function demoCall(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+    return j;
+  }
+  async function refreshDemo() { try { const r = await fetch('/api/status'); LIVE.status.demo = (await r.json()).demo; } catch (e) { /* ignore */ } render(); }
+
+  app.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-demo-start]')) {
+      try { await demoCall('/api/demo/start'); recNote = 'now reset the prototype (Profile & constraints) and click through the journey, then come back and save'; } catch (err) { recNote = err.message; }
+      refreshDemo(); return;
+    }
+    if (e.target.closest('[data-demo-save]')) {
+      try { const d = await demoCall('/api/demo/save', { state: P.state }); recNote = `saved ${d.entries} answers to server/demo/ — commit that folder`; } catch (err) { recNote = err.message; }
+      refreshDemo(); return;
+    }
     const m = e.target.closest('[data-mode]');
     if (m) { LIVE.setMode(m.dataset.mode); render(); return; }
     if (e.target.closest('[data-open-inspector]')) P.openDrawer('ai');

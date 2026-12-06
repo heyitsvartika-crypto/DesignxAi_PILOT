@@ -24,11 +24,17 @@ function adzunaURL(endpoint, params) {
   const q = new URLSearchParams(Object.assign({ app_id: get('ADZUNA_APP_ID'), app_key: get('ADZUNA_APP_KEY') }, params));
   return `${ADZ}/${endpoint}?${q}`;
 }
+// Adzuna tags every listing link with utm_source=<your app id>; drop it so the id never reaches the UI, cache or demo recording.
+function scrubAdzuna(data) {
+  const id = get('ADZUNA_APP_ID');
+  return id ? JSON.parse(JSON.stringify(data).split().join('utm_source=pivot')) : data;
+}
+
 async function adzuna(endpoint, params) {
   if (!has('ADZUNA_APP_ID') || !has('ADZUNA_APP_KEY')) { const e = new Error('ADZUNA_APP_ID / ADZUNA_APP_KEY missing'); e.noKey = true; throw e; }
   // free tier rate-limits bursts (HTTP 429): back off and retry twice
   for (let attempt = 0; ; attempt++) {
-    try { return await fetchJSON(adzunaURL(endpoint, Object.assign({ 'content-type': 'application/json' }, params)), {}, 20000); } catch (e) {
+    try { return scrubAdzuna(await fetchJSON(adzunaURL(endpoint, Object.assign({ 'content-type': 'application/json' }, params)), {}, 20000)); } catch (e) {
       if (![429, 502, 503].includes(e.status) || attempt >= 2) { if (e.status === 429) e.message = '429 Adzuna rate limit (free tier) — try again in a minute'; else if (e.status >= 500) e.message = `${e.status} Adzuna temporarily unavailable`; throw e; }
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }

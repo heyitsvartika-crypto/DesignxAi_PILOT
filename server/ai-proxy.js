@@ -27,7 +27,7 @@ function send(res, code, obj) {
 function readBody(req) {
   return new Promise((resolve) => {
     let b = '';
-    req.on('data', (c) => { b += c; if (b.length > 2e6) req.destroy(); });
+    req.on('data', (c) => { b += c; if (b.length > 8e6) req.destroy(); });
     req.on('end', () => { try { resolve(b ? JSON.parse(b) : {}); } catch (e) { resolve({}); } });
   });
 }
@@ -47,7 +47,15 @@ async function api(req, res, url) {
       keys: svc.keyStatus(),
       models: { llm: providers.models.gemini && providers.models.gemini.replace('models/', ''), embed: providers.models.geminiEmbed && providers.models.geminiEmbed.replace('models/', ''), groq: providers.models.groq, errors: providers.models.errors },
       registry: registry(),
+      demo: store.demoInfo(),
     });
+  }
+  // Demo recording: start → click through the journey → save (writes server/demo/, which is committed).
+  if (p === '/api/demo/state') { const s = store.demoState(); return s ? send(res, 200, { state: s, demo: store.demoInfo() }) : send(res, 404, { error: 'No demo recording yet' }); }
+  if (p === '/api/demo/start' && req.method === 'POST') return send(res, 200, store.recordStart());
+  if (p === '/api/demo/save' && req.method === 'POST') {
+    const body = await readBody(req);
+    try { return send(res, 200, store.recordSave(body.state)); } catch (e) { return send(res, 409, { error: e.message }); }
   }
   if (p === '/api/log') return send(res, 200, { entries: store.logSince(Number(url.searchParams.get('since') || 0)) });
   if (p === '/api/log/clear' && req.method === 'POST') { store.logClear(); return send(res, 200, { ok: true }); }

@@ -18,8 +18,10 @@ function loadEnv() {
   return out;
 }
 
-const env = Object.assign({}, loadEnv());
-const get = (k, d) => (env[k] != null && env[k] !== '' ? env[k] : process.env[k] || d || '');
+// --no-keys (or PIVOT_NO_KEYS=1) ignores .env: shows what a teammate without keys sees (demo recording + offline fallback)
+const NO_KEYS = !!process.env.PIVOT_NO_KEYS || process.argv.includes('--no-keys');
+const env = NO_KEYS ? {} : Object.assign({}, loadEnv());
+const get = (k, d) => (env[k] != null && env[k] !== '' ? env[k] : (NO_KEYS && /_KEY|_ID|_SECRET/.test(k) ? '' : process.env[k]) || d || '');
 const has = (k) => !!get(k);
 
 module.exports = { ROOT, env, get, has };

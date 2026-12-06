@@ -107,7 +107,9 @@
     if (!force) {
       if (LIVE.mode === 'offline') return;
       const st = await LIVE.statusP;
-      if (st && st.keys && !st.keys.tavily && !st.keys.adzuna) { liveErr = 'no Tavily or Adzuna key in .env yet'; rerenderReport(); return; }
+      // without keys, still try in Cached mode when a demo recording exists (it may hold this report)
+      const demo = st && st.demo && st.demo.available && LIVE.mode === 'cached';
+      if (st && st.keys && !st.keys.tavily && !st.keys.adzuna && !demo) { liveErr = 'no Tavily or Adzuna key in .env yet'; rerenderReport(); return; }
     }
     liveBusy = true; liveErr = '';
     rerenderReport();
