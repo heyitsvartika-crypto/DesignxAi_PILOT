@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pivot",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server/ai-proxy.js", "5173"],
+      "port": 5173
+    }
+  ]
+}

@@ -19,6 +19,10 @@
   const notes = {};
   let lastRejected = null;
   let seq = Date.now();
+  const LIVE = P.LIVE;
+  const liveBy = {}; // story index → was the last extraction live?
+  let addingOwn = false;
+  const background = () => { const it = P.state.intent || {}; return [it.currentRole, it.years ? `${it.years} yrs` : '', it.cvDraft && it.cvDraft.domain].filter(Boolean).join(' · ') || 'not shared'; };
 
   const caps = () => P.state.capabilities;
   const isConfirmed = (c) => ['confirmed', 'edited', 'self'].includes(c.status);
@@ -38,8 +42,8 @@
       `<textarea data-story="${i}" placeholder="Write 3–5 sentences in your own words…">${esc(P.state.stories[i] || '')}</textarea></label>` +
       `<div class="row"><button type="button" class="btn sm" data-extract="${i}">Suggest capabilities from this story</button>` +
       `<select data-sample="${i}" style="width:auto;font-size:12px;padding:4px"><option value="">Use a sample story…</option>${D.sampleStories.map((s, k) => `<option value="${k}">${esc(s.persona)}</option>`).join('')}</select></div>` +
-      (draftingIdx.has(i) ? `<p class="drafting">AI is reading your story…</p>` : '') +
-      (notes[i] ? `<p class="muted" style="font-size:12px;margin-top:6px">${esc(notes[i])}</p>` : '') +
+      (draftingIdx.has(i) ? P.aiWorking('B1', 'AI is reading your story and quoting the evidence…') : '') +
+      (notes[i] ? `<p class="muted" style="font-size:12px;margin-top:6px">${esc(notes[i])} ${LIVE && liveBy[i] != null ? LIVE.poweredBy('B1', liveBy[i]) : ''}</p>` : '') +
       (probes[i] && probes[i].length ? probes[i].map((q) => `<p class="probe prov-ai">${P.provTag('ai')} Follow-up: ${esc(q)}</p>`).join('') : '') +
       `<div data-preview="${i}">${storyPreview(i)}</div></div>`).join('');
   }
@@ -58,8 +62,10 @@
       `<div class="cap-top">${name} ${prov} ${tag} ${c.confidence && ai ? `<small class="muted">${esc(c.confidence)}</small>` : ''}${energy}</div>` +
       (c.status === 'edited' && c.origLabel !== c.label ? `<div class="why">AI originally suggested “${esc(c.origLabel)}” — your wording is kept.</div>` : '') +
       (c.evidence ? `<blockquote>“${esc(c.evidence)}” <small>— your story ${c.storyIdx + 1}</small></blockquote>` : '') +
-      (c.why && ai ? `<div class="why">Why suggested: ${esc(c.why)}. Not verified — only you can confirm it.</div>` : '') +
-      (c.status === 'self' ? `<div class="why">${c.capId ? `Mapped to “${esc(D.CAPS[c.capId])}” for role matching ${P.provTag('ai')}` : 'Not in our role model yet — it stays on your profile but won’t move the map.'}</div>` : '') +
+      (c.why && ai ? `<div class="why">Why suggested: ${esc(String(c.why).replace(/\.$/, ''))}. Not verified — only you can confirm it.</div>` : '') +
+      (c.mapped && c.status !== 'self' ? `<div class="why">Placed on “${esc(D.CAPS[c.capId] || c.mapped.best.label)}” by meaning-similarity (B3 · embeddings · ${c.mapped.best.sim.toFixed(2)})${c.capId ? '' : ' — below the match threshold, so it won’t move the map'}.</div>` : '') +
+      (c.status === 'self' ? `<div class="why">${c.capId ? `Mapped to “${esc(D.CAPS[c.capId])}” for role matching ${P.provTag('ai')}${c.mapped ? ` <small>(B3 embeddings · similarity ${c.mapped.best.sim.toFixed(2)})</small>` : ''}` : `Not in our role model yet — it stays on your profile but won’t move the map.${c.mapped ? ` <small>(closest: “${esc(c.mapped.best.label)}”, similarity ${c.mapped.best.sim.toFixed(2)} — below threshold)</small>` : ''}`}</div>` +
+        (c.esco && c.esco.length ? `<div class="why">ESCO (EU skills taxonomy): ${c.esco.slice(0, 3).map((x) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')} <small>B4</small></div>` : '') : '') +
       `<div class="row" style="margin-top:6px">` +
       (ai ? `<button type="button" class="btn sm" data-act="confirm|${c.id}">✓ Confirm</button><button type="button" class="btn sm" data-act="rename|${c.id}">✎ Rename</button><button type="button" class="btn sm" data-act="reject|${c.id}">✕ Not me</button>` : '') +
       (confirmed ? `<button type="button" class="link-btn" data-act="rename|${c.id}">rename</button><button type="button" class="link-btn" data-act="unconfirm|${c.id}">move back to drafts</button>` : '') +
@@ -79,7 +85,8 @@
       (lastRejected ? `<p class="note">Removed “${esc(lastRejected.label)}”. <button type="button" class="link-btn" data-act="undo|${lastRejected.id}">Undo</button></p>` : '') +
       (sugg.length ? `<h3>Draft for your review (${sugg.length})</h3>${sugg.map(capCard).join('')}` : '') +
       (conf.length ? `<h3 style="margin-top:18px">At the centre of your map (${conf.length})</h3><p class="muted" style="font-size:12px">Energy compass: being good at something isn’t the same as wanting more of it. This feeds each Match Signal.</p>${conf.map(capCard).join('')}` : '') +
-      `<h3 style="margin-top:18px">Add your own</h3><div class="row"><input type="text" id="own-cap" placeholder="e.g. Running workshops" style="flex:1"><button type="button" class="btn sm" data-add-own>Add</button></div>` +
+      `<h3 style="margin-top:18px">Add your own</h3><div class="row"><input type="text" id="own-cap" placeholder="e.g. Running workshops" style="flex:1"><button type="button" class="btn sm" data-add-own ${addingOwn ? 'disabled' : ''}>Add</button></div>` +
+      (addingOwn ? P.aiWorking('B3', 'Placing it on the capability model (embeddings) + ESCO lookup…') : '') +
       (rej.length ? `<details style="margin-top:16px"><summary class="muted" style="font-size:13px">Rejected (${rej.length}) — won’t be suggested again</summary>${rej.map(capCard).join('')}</details>` : '');
   }
 
@@ -111,25 +118,36 @@
   }
   function announce(msg) { document.getElementById('announcer').textContent = msg; }
 
-  function extract(i) {
+  // B1 (+B3 for chips the model couldn't place) via the live 'reflection' pipeline; B2 probes; mock fallback.
+  async function extract(i) {
     const text = P.state.stories[i] || '';
     if (text.trim().length < 10) { probes[i] = ['Write a few sentences first — what happened, and what did you do?']; refreshStories(); return; }
     draftingIdx.add(i);
     refreshStories();
-    AI.drafting().then(() => {
-      draftingIdx.delete(i);
-      const found = AI.extractCapabilities(text);
-      probes[i] = AI.probes(text);
+    const taxonomy = P.taxonomy();
+    const r = LIVE
+      ? await LIVE.attempt('B1', () => LIVE.pipe('reflection', { story: text, taxonomy, background: background() }), () => AI.drafting().then(() => ({ capabilities: AI.extractCapabilities(text) })))
+      : { data: { capabilities: AI.extractCapabilities(text) }, live: false };
+    liveBy[i] = r.live;
+    const found = ((r.data && r.data.capabilities) || []).map((f) => Object.assign({ phrase: f.phrase, evidence: f.evidence || f.evidenceQuote }, f));
+    // B2 — follow-up probes (live), rule-based when offline
+    const pr = LIVE
+      ? await LIVE.attempt('B2', () => LIVE.ai('B2', { story: text, capabilities: found.map((f) => f.label) }).then((d) => d.questions || []), () => AI.probes(text))
+      : { data: AI.probes(text) };
+    draftingIdx.delete(i);
+    probes[i] = pr.data || [];
+    {
       let skippedRejected = 0;
       let already = 0;
+      const key = (c) => c.capId || `label:${String(c.label).toLowerCase().trim()}`;
       P.update((s) => {
         s.isSample = false;
         s.capabilities = s.capabilities.filter((c) => !(c.status === 'suggested' && c.storyIdx === i));
         found.forEach((f) => {
-          const existing = s.capabilities.find((c) => c.capId === f.capId);
+          const existing = s.capabilities.find((c) => key(c) === key(f));
           if (existing && existing.status === 'rejected') { skippedRejected++; return; }
           if (existing) { already++; return; }
-          s.capabilities.push({ id: `c${++seq}`, capId: f.capId, label: f.label, origLabel: f.label, status: 'suggested', source: 'ai', evidence: f.evidence, phrase: f.phrase, storyIdx: i, confidence: f.confidence, why: f.why });
+          s.capabilities.push({ id: `c${++seq}`, capId: f.capId || null, label: f.label, origLabel: f.label, status: 'suggested', source: r.live ? 'ai-live' : 'ai', evidence: f.evidence, phrase: f.phrase, storyIdx: i, confidence: f.confidence, why: f.why, mapped: f.mapped || null });
         });
       });
       const added = found.length - skippedRejected - already;
@@ -137,7 +155,20 @@
       announce(notes[i]);
       refreshStories();
       refreshCaps();
-    });
+    }
+  }
+
+  // B3 + B4 — a self-typed capability is placed on the taxonomy by embeddings and grounded in ESCO.
+  async function addOwn(v) {
+    addingOwn = true;
+    refreshCaps();
+    const r = LIVE
+      ? await LIVE.attempt('B3', () => LIVE.pipe('map-label', { label: v, taxonomy: P.taxonomy() }), () => ({ mapping: { capId: AI.matchCapability(v) }, esco: [] }))
+      : { data: { mapping: { capId: AI.matchCapability(v) }, esco: [] } };
+    addingOwn = false;
+    const m = (r.data && r.data.mapping) || { capId: AI.matchCapability(v) }; // embeddings unavailable → keyword fallback
+    P.update((s) => { s.isSample = false; s.capabilities.push({ id: `c${++seq}`, capId: m.capId || null, label: v, origLabel: v, status: 'self', source: 'self', storyIdx: -1, mapped: m.best ? m : null, esco: (r.data && r.data.esco) || [] }); });
+    refreshCaps();
   }
 
   function act(kind, id) {
@@ -196,12 +227,11 @@
       const inp = document.getElementById('own-cap');
       const v = inp.value.trim();
       if (!v) return;
-      const capId = AI.matchCapability(v);
-      P.update((s) => { s.isSample = false; s.capabilities.push({ id: `c${++seq}`, capId, label: v, origLabel: v, status: 'self', source: 'self', storyIdx: -1 }); });
-      refreshCaps();
+      inp.value = '';
+      addOwn(v);
       return;
     }
-    if (t.closest('[data-go]')) window.location.href = P.url('index.html');
+    if (t.closest('[data-go]')) window.location.href = P.url('index.html?generate=1');
   });
 
   app.addEventListener('keydown', (e) => {

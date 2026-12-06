@@ -28,6 +28,10 @@
   let pulseId = null;
   let revealed = new Set(); // deep roles revealed via search
   let nodes = [];
+  const LIVE = P.LIVE;
+  let genBusy = false;
+  let genErr = '';
+  const capsSig = () => AI.confirmedCaps(P.state).map((c) => `${c.capId || ''}:${String(c.label).toLowerCase()}`).sort().join('|');
 
   // ---------- layout (recomputed from the user's capabilities every render) ----------
   function layout() {
@@ -168,13 +172,13 @@
     const sc = n.sc;
     preview.innerHTML = `<p class="wire-label">Ring ${sc.ring} · ${D.rings[sc.ring].name} ${P.provTag('ai')}</p><h3>${esc(n.p.title)}</h3>` +
       `<dl><dt>Match Signal</dt><dd>${P.matchSignal(sc.match, { compact: true })}</dd>` +
-      `<dt>Market size</dt><dd>${D.marketLabels[n.p.market]} ${P.citeChip({ label: 'Illustrative' })}</dd>` +
+      `<dt>Market size</dt><dd>${D.marketLabels[n.p.market]}${n.p.marketSource === 'adzuna' ? ` · ${Number(n.p.marketCount).toLocaleString('en-IN')} live listings` : ''} ${P.citeChip(marketCite(n.p))}</dd>` +
       `<dt>New skills</dt><dd>${sc.newSkills} (${sc.reusePct}% of what you bring reused)</dd>` +
       `<dt>Trade-off</dt><dd>${esc(n.p.tradeOff)}</dd>` +
-      `<dt>Connected via</dt><dd>${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(C-5, for review)</small></dd></dl>` +
+      `<dt>Connected via</dt><dd>${n.p.connectedText ? `${esc(n.p.connectedText)} <small>(C4)</small>` : `${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small>`}</dd></dl>` +
       (sc.energyNotes.length ? `<p class="note">Relies on ${esc(sc.energyNotes.join(', '))}, which you said you want less of.</p>` : '') +
       `<div class="row"><button type="button" class="btn sm" data-open-role="${n.p.id}">Open market report →</button><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button></div>` +
-      `<p class="foot">Size = market size, not personal fit · all figures illustrative</p>`;
+      `<p class="foot">Size = market size, not personal fit · ${n.p.ai ? `role & text by AI · size ${n.p.marketSource === 'adzuna' ? 'from live job data' : 'is an AI estimate'}` : 'all figures illustrative'}</p>`;
     preview.hidden = false;
     const sx = n.x * view.k + view.x; const sy = n.y * view.k + view.y;
     const W = stage.clientWidth; const H = stage.clientHeight;
@@ -285,9 +289,20 @@
 
   function say(msg) { statusEl.textContent = msg; document.getElementById('announcer').textContent = msg; }
 
+  function marketCite(p) {
+    if (p.marketSource === 'adzuna') return { label: 'Adzuna India · live', status: 'Reported · live job-board API', source: `Advertised listings matching “${p.searchTerm}”: ${p.marketCount}`, geo: 'India', date: new Date((P.state.aiMap && P.state.aiMap.at) || Date.now()).toISOString().slice(0, 10), caveat: 'Bubble size buckets: <40, <200, <800, <3000, 3000+ listings. Advertised jobs only.' };
+    if (p.marketSource === 'model-estimate') return { label: 'AI estimate', status: 'Model estimate (live job data unavailable)', source: 'Gemini role generation (C1)', geo: 'India', date: '—', caveat: 'Not job data — add an Adzuna key for live sizing.' };
+    return { label: 'Illustrative' };
+  }
+
   // ---------- theme filter (dims, never removes — keeps spatial memory) ----------
   const pills = document.getElementById('theme-pills');
-  pills.innerHTML = D.themes.map((t) => `<button type="button" class="pill" data-theme="${t.id}" aria-pressed="${t.id === 'all'}">${esc(t.label)}</button>`).join('');
+  function renderPills() {
+    if (!D.themes.some((t) => t.id === theme)) theme = 'all';
+    pills.innerHTML = D.themes.map((t) => `<button type="button" class="pill" data-theme="${t.id}" aria-pressed="${t.id === theme}">${esc(t.label)}</button>`).join('');
+    document.getElementById('role-list').innerHTML = D.professions.map((p) => `<option value="${esc(p.title)}">`).join('');
+  }
+  renderPills();
   pills.addEventListener('click', (e) => {
     const b = e.target.closest('[data-theme]');
     if (!b) return;
@@ -299,7 +314,6 @@
   });
 
   // ---------- search → pan + pulse ----------
-  document.getElementById('role-list').innerHTML = D.professions.map((p) => `<option value="${esc(p.title)}">`).join('');
   function findRoles(q) {
     q = q.trim().toLowerCase();
     if (!q) return [];
@@ -375,17 +389,64 @@
   });
 
   // ---------- banner + render ----------
+  // ---------- AI map generation: C1 roles → C3 Adzuna sizes → C2 embedding coverage → C4 lines → D7 neighbours ----------
+  function aiBar() {
+    if (!LIVE) return '';
+    const m = P.state.aiMap;
+    if (genBusy) return P.aiWorking('C1', 'Generating roles for your capabilities (LLM) → sizing each with live Adzuna India listings → placing by meaning (embeddings) → writing connections…');
+    if (m && m.roles) {
+      const stale = m.sig !== capsSig();
+      const live = m.roles.filter((r) => r.marketSource === 'adzuna').length;
+      return `<div class="ai-banner${stale ? ' is-off' : ''}">${P.provTag('ai')} <span><b>AI-generated map</b> · ${m.roles.length} professions for your capabilities · ${live ? `${live} sized from live Adzuna listings` : 'sizes are AI estimates'} · placement by ${esc(m.coverage || 'embeddings')}${stale ? ' · <b>your capabilities changed since this was generated</b>' : ''}</span>` +
+        `<span class="pb">✦ C1</span><span class="pb">✦ C2</span><span class="pb">✦ C3</span><span class="pb">✦ C4</span><span class="pb pb-off" title="Match Signal is a transparent formula, not AI">⚙ C5 formula</span>` +
+        `<span class="spacer"></span><button type="button" class="btn sm" data-gen>↻ Regenerate</button><button type="button" class="link-btn" data-seed>Show the 15 seeded roles</button></div>`;
+    }
+    return `<div class="ai-banner is-off">⚙ <span>These are <b>15 seeded example roles</b>${genErr ? ` — AI generation unavailable: ${esc(genErr)}` : ''}.</span><span class="spacer"></span><button type="button" class="btn sm" data-gen>✦ Generate my map with AI</button></div>`;
+  }
+  async function generate() {
+    if (!LIVE || genBusy) return;
+    const caps = AI.confirmedCaps(P.state);
+    if (caps.length < 3) { genErr = 'confirm at least 3 capabilities in Reflection first'; banner(); return; }
+    genBusy = true; genErr = '';
+    banner();
+    const it = P.state.intent || {};
+    const cur = it.curiousRole && P.roleById(it.curiousRole);
+    const body = {
+      capabilities: caps.map((c) => ({ label: c.label, capId: c.capId || null })),
+      intent: { context: it.context, clarity: it.clarity, urgency: it.urgency, currentRole: it.currentRole, years: it.years, curiousAbout: cur ? cur.title : null, inTheirWords: String(it.story || '').slice(0, 600) },
+      priorities: it.priorities || [], taxonomy: P.taxonomy(), constraints: P.state.constraints,
+    };
+    const sig = capsSig();
+    const r = await LIVE.attempt('C1', () => LIVE.pipe('map', body), () => null);
+    genBusy = false;
+    if (r.data && r.data.roles && r.data.roles.length) {
+      LIVE.noAI('C5', 'Match Signal = 45% skill overlap + 30% aspiration fit + 25% viability. A transparent formula over AI-derived inputs (C2 coverage, C3 market size) so the user can see and question every part.');
+      P.update((s) => { s.aiMap = { themes: r.data.themes, roles: r.data.roles, coverage: r.data.coverage, threshold: r.data.threshold, sig, at: Date.now() }; P.applyAIMap(s); });
+      renderPills();
+      fit(); render(); persistView();
+      say(`AI generated ${r.data.roles.length} professions across ${r.data.themes.length} themes for your capabilities.`);
+    } else { genErr = r.error || 'no roles returned'; banner(); }
+  }
+  function useSeeded() {
+    P.update((s) => { delete s.aiMap; P.applyAIMap(s); });
+    renderPills();
+    fit(); render(); persistView();
+  }
+
   function banner() {
     const st = P.state;
     const el2 = document.getElementById('sample-banner');
-    let html = '';
-    if (st.isSample) html = `<div class="sample-banner"><span class="prov-tag tag-sample">Sample</span> This map is built from Adi’s sample profile. <a href="${P.url('pages/onboarding.html')}">Start your own →</a></div>`;
-    else if (st.intent && st.intent.curiousRole) html = `<div class="sample-banner">You mentioned <b>${esc(P.roleById(st.intent.curiousRole).title)}</b> in onboarding. <button type="button" class="link-btn" data-jump="${st.intent.curiousRole}">Show it on the map</button></div>`;
+    let html = aiBar();
+    const cur = st.intent && st.intent.curiousRole && P.roleById(st.intent.curiousRole);
+    if (st.isSample) html += `<div class="sample-banner"><span class="prov-tag tag-sample">Sample</span> This map is built from Adi’s sample profile. <a href="${P.url('pages/onboarding.html')}">Start your own →</a></div>`;
+    else if (cur && D.professions.includes(cur)) html += `<div class="sample-banner">You mentioned <b>${esc(cur.title)}</b> in onboarding. <button type="button" class="link-btn" data-jump="${cur.id}">Show it on the map</button></div>`;
     el2.innerHTML = html;
   }
   document.getElementById('sample-banner').addEventListener('click', (e) => {
     const j = e.target.closest('[data-jump]');
     if (j) { search.value = P.roleById(j.dataset.jump).title; goSearch(); }
+    if (e.target.closest('[data-gen]')) generate();
+    if (e.target.closest('[data-seed]')) useSeeded();
   });
 
   function render() {
@@ -407,8 +468,13 @@
   const saved = P.state.map;
   if (saved && saved.w === stage.clientWidth && saved.h === stage.clientHeight) view = { x: saved.x, y: saved.y, k: saved.k }; else fit();
   render();
+  // Arriving from Reflection (?generate=1): build the personal map with AI unless one is already current.
+  if (P.params.get('generate') && LIVE && LIVE.mode !== 'offline' && !(P.state.aiMap && P.state.aiMap.sig === capsSig())) {
+    history.replaceState(null, '', location.pathname);
+    generate();
+  }
   const focus = P.params.get('focus');
-  if (focus && P.roleById(focus)) {
+  if (focus && D.professions.some((p) => p.id === focus)) {
     revealed.add(focus); pulseId = focus; draw();
     const n = nodes.find((x) => x.p.id === focus);
     panTo(n, () => showPreview(focus));

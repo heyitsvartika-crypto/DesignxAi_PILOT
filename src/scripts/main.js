@@ -11,6 +11,7 @@
   const STORAGE_KEY = 'pivot.lofi.v2';
   const D = window.PIVOT_DATA;
   const AI = window.PIVOT_AI;
+  const LIVE = window.PIVOT_LIVE;
   const DEFAULT_ROLE = 'urban-planner';
 
   const STAGES = [
@@ -71,6 +72,33 @@
 
   let state = load();
   config.matchSignalDisplay = state.matchDisplay || 'numeric';
+
+  // ---------- AI-generated role universe (C1) replaces the seeded 15 roles once it exists ----------
+  const GENERIC_CONTEXT = {
+    drivers: ['No sourced drivers in offline mode — switch the AI mode to Live or Cached'],
+    uncertainties: ['Offline draft: market context unavailable without live retrieval'],
+    geo: { Bengaluru: 60, 'Mumbai MMR': 60, 'Delhi NCR': 60, 'Tier-2 cities': 30, 'Global / remote': 30 },
+  };
+  if (!D.seedProfessions) { D.seedProfessions = D.professions; D.seedThemes = D.themes; }
+
+  function normaliseRole(r) {
+    const pay = r.payGuessLPA || [8, 20];
+    return Object.assign({
+      pay: { in: pay, global: [0, 0] }, growth: 0, pivot: [6, 14], employers: [['Employers (live data unavailable offline)', 100]],
+      credentialNote: '', drivers: null, uncertainties: null, aiResilience: 3, remote: 1, tags: { Income: 3, Sustainability: 3, Impact: 3, Creativity: 3, Stability: 3 },
+      tone: [50, 50, 50, 50, 50, 50], upside: '', tradeOff: '', market: 3,
+    }, r);
+  }
+
+  function applyAIMap(st) {
+    const m = st && st.aiMap;
+    if (!m || !m.roles || !m.roles.length) { D.professions = D.seedProfessions; D.themes = D.seedThemes; return false; }
+    D.professions = m.roles.map(normaliseRole);
+    D.themes = [{ id: 'all', label: 'All' }].concat(m.themes || []);
+    (m.themes || []).forEach((t) => { if (!D.themeContext[t.id]) D.themeContext[t.id] = GENERIC_CONTEXT; });
+    return true;
+  }
+  applyAIMap(state);
   const listeners = [];
 
   function save() {
@@ -98,16 +126,17 @@
     return String(str == null ? '' : str).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   }
   const url = (path) => root + path;
-  const roleById = (id) => D.professions.find((p) => p.id === id);
+  const roleById = (id) => D.professions.find((p) => p.id === id) || (D.seedProfessions || []).find((p) => p.id === id);
 
+  const fallbackRole = () => (roleById(DEFAULT_ROLE) ? DEFAULT_ROLE : D.professions[0].id);
   function currentRole() {
-    const id = params.get('role') || (currentStage === 'roadmap' && state.directionRole) || state.lastRole || DEFAULT_ROLE;
-    return roleById(id) ? id : DEFAULT_ROLE;
+    const id = params.get('role') || (currentStage === 'roadmap' && state.directionRole) || state.lastRole || fallbackRole();
+    return roleById(id) ? id : fallbackRole();
   }
 
   function stageHref(id) {
     const st = STAGES.find((s) => s.id === id);
-    if (st.role) return url(`${st.path}?role=${encodeURIComponent(currentStage && STAGES.find((s) => s.id === currentStage).role ? currentRole() : (state.lastRole || DEFAULT_ROLE))}`);
+    if (st.role) return url(`${st.path}?role=${encodeURIComponent(currentStage && STAGES.find((s) => s.id === currentStage) && STAGES.find((s) => s.id === currentStage).role ? currentRole() : (roleById(state.lastRole) ? state.lastRole : fallbackRole()))}`);
     return url(st.path);
   }
 
@@ -209,6 +238,7 @@
       `<nav class="stepper" aria-label="Journey progress"><ol>${stepperHTML()}</ol></nav>` +
       `<div class="topbar-actions">` +
       (state.isSample ? `<span class="prov-tag tag-sample" title="Seeded sample profile (Adi) — complete Onboarding + Reflection to replace it">Sample profile</span>` : '') +
+      `<button type="button" class="btn sm ai-btn" data-drawer-open="ai" title="See every AI call on this platform">✦ AI Inspector · ${LIVE ? LIVE.log.length : 0} <span class="ai-mode-dot mode-${LIVE ? LIVE.mode : 'offline'}">${LIVE ? LIVE.mode : 'offline'}</span></button>` +
       `<button type="button" class="btn sm" data-drawer-open="shortlist">★ Saved · <span data-saved-count>${state.shortlist.length}</span></button>` +
       `<button type="button" class="btn sm" data-drawer-open="profile">Profile &amp; constraints</button></div>`;
   }
@@ -257,15 +287,66 @@
       `<p><button type="button" class="btn sm" data-reset>Reset prototype (clear all answers)</button></p>`;
   }
 
-  const PANELS = { shortlist: { title: 'Saved roles', body: shortlistBody }, profile: { title: 'Profile & constraints', body: profileBody } };
+  // ---------- AI Inspector (X1): every AI call, its prompt, output, provider, latency and guardrails ----------
+  let aiFilter = 'page';
+  const openEntries = new Set();
+  const fmtMs = (ms) => (ms == null ? '' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+  const pre = (v) => `<pre class="ai-pre">${esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2))}</pre>`;
+
+  function aiBody() {
+    if (!LIVE) return '<p class="muted">AI client not loaded.</p>';
+    const st = LIVE.status;
+    const keys = (st && st.keys) || {};
+    const models = (st && st.models) || {};
+    const svcRow = (k, label, what) => `<li class="${keys[k] ? 'svc-on' : 'svc-off'}">${keys[k] ? '●' : '○'} <b>${label}</b> <small class="muted">${what}</small></li>`;
+    const entries = LIVE.log.filter((e) => aiFilter === 'all' || e.page === currentStage).slice().reverse();
+    const live = LIVE.log.filter((e) => !e.fallback && !e.noAI && e.ok && !e.cached).length;
+    const cached = LIVE.log.filter((e) => e.cached).length;
+    const fb = LIVE.log.filter((e) => e.fallback).length;
+    const guards = LIVE.log.reduce((s, e) => s + ((e.guards && e.guards.length) || 0), 0);
+    const modeBtn = (m, label, sub) => `<button type="button" data-aimode="${m}" aria-pressed="${LIVE.mode === m}"><b>${label}</b><small>${sub}</small></button>`;
+    return `<p class="muted" style="font-size:12px">Every AI call PIVOT makes, with its prompt, raw output, provider, speed and the guardrails that checked it. <a href="${url('pages/ai-map.html')}">How AI is used across PIVOT →</a></p>` +
+      `<div class="ai-modes" role="group" aria-label="AI mode">${modeBtn('live', 'Live', 'call the AI every time')}${modeBtn('cached', 'Cached', 'replay a previous live answer if one exists')}${modeBtn('offline', 'Offline', 'rule-based fallback only')}</div>` +
+      (st && st.offline ? `<p class="note">AI server not reachable. Start it with <code>node server/ai-proxy.js</code> and open http://localhost:5173.</p>` : '') +
+      `<details class="ai-svcs" ${st && Object.values(keys).filter(Boolean).length <= 1 ? 'open' : ''}><summary>Services · ${Object.values(keys).filter(Boolean).length} of 7 connected${models.llm ? ` · LLM: ${esc(models.llm)}` : ''}</summary><ul class="plain-list">` +
+      svcRow('gemini', 'Google Gemini', `LLM + embeddings${models.llm ? ` (${esc(models.llm)} · ${esc(models.embed || '')})` : ''}`) + svcRow('groq', 'Groq', `fallback LLM${models.groq ? ` (${esc(models.groq)})` : ''}`) +
+      svcRow('tavily', 'Tavily', 'web search for evidence') + svcRow('adzuna', 'Adzuna India', 'live jobs & salary data') + svcRow('esco', 'ESCO', 'EU skills taxonomy (no key)') +
+      svcRow('youtube', 'YouTube Data', 'day-in-the-life clips') + svcRow('pexels', 'Pexels', 'workplace photos') +
+      `</ul>${models.errors && Object.keys(models.errors).length ? `<p class="note">${esc(JSON.stringify(models.errors))}</p>` : ''}<small class="muted">Keys live in <code>.env</code> (see <code>.env.example</code>). Restart the server after adding one.</small></details>` +
+      `<div class="ai-stats"><span><b>${LIVE.log.length}</b> calls</span><span><b>${live}</b> live</span><span><b>${cached}</b> cached</span><span><b>${fb}</b> fallback</span><span><b>${guards}</b> guardrail actions</span></div>` +
+      `<div class="row" style="margin:8px 0"><div class="seg"><button type="button" data-aifilter="page" aria-pressed="${aiFilter === 'page'}">This page</button><button type="button" data-aifilter="all" aria-pressed="${aiFilter === 'all'}">All pages</button></div><span class="spacer"></span><button type="button" class="link-btn" data-aiclear>Clear log</button></div>` +
+      (entries.length ? entries.map(entryHTML).join('') : '<p class="muted">No AI calls yet on this page.</p>');
+  }
+
+  function entryHTML(e) {
+    const id = `${e.seq}`;
+    const cls = e.noAI ? 'is-none' : e.fallback ? 'is-fallback' : !e.ok ? 'is-error' : e.cached ? 'is-cached' : 'is-live';
+    const tag = e.noAI ? 'no AI' : e.fallback ? 'fallback' : !e.ok ? 'error' : e.cached ? 'cached' : 'live';
+    const g = (e.guards || []).length;
+    return `<details class="ai-entry ${cls}" data-entry="${esc(id)}" ${openEntries.has(id) ? 'open' : ''}><summary>` +
+      `<span class="ai-id">${esc(e.useCase || '?')}</span> <b>${esc(e.name || LIVE.name(e.useCase))}</b><br>` +
+      `<small><span class="ai-tag">${tag}</span> ${esc(e.provider || '')}${e.model ? ` · ${esc(e.model)}` : ''}${e.ms != null ? ` · ${fmtMs(e.ms)}` : ''}${e.tokens ? ` · ${e.tokens} tokens` : ''}${g ? ` · <b class="ai-guard-n">⚑ ${g} guardrail${g > 1 ? 's' : ''}</b>` : ''}${aiFilter === 'all' ? ` · ${esc(e.page || '')}` : ''}</small></summary>` +
+      (e.error ? `<p class="ai-err">${esc(e.error)}</p>` : '') +
+      (e.attempts && e.attempts.length ? `<p class="muted" style="font-size:11px">Attempts: ${esc(e.attempts.join(' → '))}</p>` : '') +
+      (g ? `<h4>Guardrails</h4><ul class="ai-guards">${e.guards.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '') +
+      (e.prompt ? `<h4>${e.kind === 'llm' ? 'Prompt' : 'Request'}</h4>${pre(e.prompt)}` : '') +
+      (e.output != null ? `<h4>${e.kind === 'llm' ? 'Model output (after guardrails)' : 'Response'}</h4>${pre(e.output)}` : '') +
+      `</details>`;
+  }
+
+  const PANELS = { shortlist: { title: 'Saved roles', body: shortlistBody }, profile: { title: 'Profile & constraints', body: profileBody }, ai: { title: '✦ AI Inspector', body: aiBody } };
 
   function renderDrawer() {
     if (!drawer || drawer.hidden) return;
-    drawer.querySelector('.drawer-body').innerHTML = PANELS[drawer.dataset.panel].body();
+    const body = drawer.querySelector('.drawer-body');
+    const top = body.scrollTop;
+    body.innerHTML = PANELS[drawer.dataset.panel].body();
+    body.scrollTop = top;
   }
 
   function openDrawer(name, trigger) {
     ensureDrawer();
+    drawer.classList.toggle('drawer-wide', name === 'ai');
     drawer.dataset.panel = name;
     drawer.querySelector('#drawer-title').textContent = PANELS[name].title;
     drawer.hidden = false;
@@ -306,6 +387,13 @@
       return;
     }
     if (t.closest('[data-drawer-close]')) { closeDrawer(); return; }
+    const am = t.closest('[data-aimode]');
+    if (am && LIVE) { LIVE.setMode(am.dataset.aimode); return; }
+    const af = t.closest('[data-aifilter]');
+    if (af) { aiFilter = af.dataset.aifilter; renderDrawer(); return; }
+    if (t.closest('[data-aiclear]') && LIVE) { LIVE.clearLog(); return; }
+    const sum = t.closest('.ai-entry > summary');
+    if (sum) { const id = sum.parentElement.dataset.entry; setTimeout(() => { if (sum.parentElement.open) openEntries.add(id); else openEntries.delete(id); }, 0); return; }
     if (t.closest('[data-reset]')) {
       if (window.confirm('Clear every answer in this prototype and start again from Onboarding?')) reset();
       return;
@@ -343,6 +431,12 @@
     renderTopbar();
     renderDrawer();
   });
+  if (LIVE) LIVE.on(() => { renderTopbar(); if (drawer && !drawer.hidden && drawer.dataset.panel === 'ai') renderDrawer(); });
+
+  // Drafting indicator that names the AI step running (used by every stage while a live call is in flight).
+  function aiWorking(id, text) {
+    return `<p class="drafting ai-working" role="status"><span class="ai-id">${esc(id)}</span> ${esc(text || `${LIVE ? LIVE.name(id) : id}…`)}</p>`;
+  }
 
   if (currentStage && !state.visited.includes(currentStage)) update((s) => s.visited.push(currentStage));
   renderTopbar();
@@ -354,5 +448,7 @@
     esc, url, roleById, currentRole, stageHref, openRole, markExplored, toggleShortlist,
     isSaved: (id) => state.shortlist.includes(id),
     citeChip, provTag, formatMatch, matchSignal, tradeOff, openDrawer, closeDrawer,
+    LIVE, aiWorking, applyAIMap, normaliseRole, GENERIC_CONTEXT,
+    taxonomy: () => Object.keys(D.CAPS).map((id) => ({ id, label: D.CAPS[id] })),
   };
 })();

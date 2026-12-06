@@ -1,0 +1,9 @@
+# Secrets — API keys live here, never commit
+.env
+
+# AI response cache + call log (regenerated; the recorded demo run is exported separately)
+server/cache/
+
+# Local editor / OS noise
+.DS_Store
+Thumbs.db

@@ -20,7 +20,9 @@
   const D = window.PIVOT_DATA;
   const CAPS = D.CAPS;
 
-  const roleById = (id) => D.professions.find((p) => p.id === id);
+  // AI-generated roles replace D.professions; seeded roles stay reachable (old links, shortlist).
+  const roleById = (id) => D.professions.find((p) => p.id === id) || (D.seedProfessions || []).find((p) => p.id === id);
+  const firstRole = () => roleById('urban-planner') || D.professions[0];
   const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
   const avg = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0);
   const drafting = (ms) => new Promise((r) => setTimeout(r, ms || 700 + Math.random() * 600));
@@ -190,9 +192,12 @@
   function scoreRole(role, state) {
     const mine = confirmedCaps(state);
     const ids = new Set(mine.map((c) => c.capId).filter(Boolean));
-    const covered = role.needs.filter((c) => ids.has(c));
-    const missing = role.needs.filter((c) => !ids.has(c));
-    const domainEffort = role.domainSkills.reduce((s, d) => s + EFFORT[d.effort], 0);
+    // C2: live maps carry embedding coverage (the user's own wording matched by meaning); exact ids still count.
+    const aiCov = role.aiCovered ? new Set(role.aiCovered) : null;
+    const has = (c) => ids.has(c) || (aiCov && aiCov.has(c));
+    const covered = role.needs.filter(has);
+    const missing = role.needs.filter((c) => !has(c));
+    const domainEffort = role.domainSkills.reduce((s, d) => s + Math.max(0.5, EFFORT[d.effort] - (d.partly ? 1 : 0)), 0);
     const distance = missing.length * 1.5 + domainEffort;
     const ring = distance <= RING_MAX[1] ? 1 : distance <= RING_MAX[2] ? 2 : 3;
 
@@ -211,7 +216,9 @@
 
     const labelFor = (capId) => {
       const own = mine.find((c) => c.capId === capId);
-      return own ? own.label : CAPS[capId];
+      if (own) return own.label;
+      const ev = role.coverEvidence && role.coverEvidence[capId];
+      return ev ? `${ev.by} (≈ ${CAPS[capId]})` : CAPS[capId];
     };
     return {
       ring, distance,
@@ -241,18 +248,18 @@
   }
 
   function buildReport(roleId, state) {
-    const role = roleById(roleId) || roleById('urban-planner');
+    const role = roleById(roleId) || firstRole();
     const s = scoreRole(role, state);
-    const theme = D.themeContext[role.theme];
+    const theme = D.themeContext[role.theme] || { drivers: ['No sourced drivers offline'], uncertainties: ['Market context needs the live report'], geo: { Bengaluru: 60, 'Mumbai MMR': 60, 'Delhi NCR': 60, 'Tier-2 cities': 30 } };
     const hours = (state.constraints && state.constraints.hours) || 8;
     const pf = paceFactor(hours);
     const pivot = [Math.max(2, Math.round(role.pivot[0] * pf)), Math.max(3, Math.round(role.pivot[1] * pf))];
     const viabN = s.match.viab;
 
     const kpis = [
-      { label: 'Typical pay (India)', value: `₹${role.pay.in[0]}–${role.pay.in[1]} LPA`, sub: `Global benchmark $${role.pay.global[0]}–${role.pay.global[1]}k`,
-        cite: cite('Pay · mock job-board sample', { status: 'Reported', source: 'Mock sample of 400 job listings (prototype)' }) },
-      { label: '5-yr demand growth', value: `+${role.growth}%`, sub: 'openings 2026→2031, central scenario',
+      { label: 'Typical pay (India)', value: `₹${role.pay.in[0]}–${role.pay.in[1]} LPA`, sub: role.ai ? 'AI estimate — build the live report for real listings' : `Global benchmark $${role.pay.global[0]}–${role.pay.global[1]}k`,
+        cite: role.ai ? cite('Pay · AI estimate', { status: 'Model estimate (C1)', source: 'Gemini role generation — not job data' }) : cite('Pay · mock job-board sample', { status: 'Reported', source: 'Mock sample of 400 job listings (prototype)' }) },
+      { label: '5-yr demand growth', value: role.ai ? 'Needs live data' : `+${role.growth}%`, sub: role.ai ? 'no sourced figure offline' : 'openings 2026→2031, central scenario',
         cite: cite('Forecast · scenario', { status: 'Future scenario', caveat: 'A plausible scenario, not a prediction.' }) },
       { label: 'Viability & AI resilience', value: viabN >= 75 ? 'High' : viabN >= 60 ? 'Medium' : 'Low', sub: `AI resilience ${role.aiResilience}/5 · market ${D.marketLabels[role.market].toLowerCase()}`,
         cite: cite('Viability · composite') },
@@ -278,7 +285,7 @@
     const geo = Object.assign({}, theme.geo);
     geo['Global / remote'] = [15, 45, 75][role.remote];
 
-    const bull = [role.upside, `+${role.growth}% projected openings over 5 years (scenario)`];
+    const bull = [role.upside, role.ai ? (role.marketCount != null ? `${role.marketCount.toLocaleString('en-IN')} live listings in India right now (Adzuna)` : 'Market size is an AI estimate until the live report runs') : `+${role.growth}% projected openings over 5 years (scenario)`];
     if (role.credential === 'portfolio') bull.push('A portfolio can replace a formal degree here');
     else if (s.covered.length >= 3) bull.push(`You already bring ${s.covered.length} of the ${role.needs.length} core capabilities`);
     else bull.push(`${role.employers[0][0]} hire steadily`);
@@ -289,7 +296,8 @@
     else if (role.credential === 'degree') bear.push('Degree expectations can slow entry for career-changers');
     else bear.push(`${s.newSkills} new skills to build before you’re competitive`);
 
-    const similar = D.professions.filter((p) => p.id !== role.id).map((p) => ({
+    // D7: live maps carry embedding nearest-neighbours; seeded roles use tone distance.
+    const similar = role.similar && role.similar.length ? role.similar.map(roleById).filter(Boolean).map((p) => ({ role: p, score: scoreRole(p, state) })) : D.professions.filter((p) => p.id !== role.id).map((p) => ({
       p, d: Math.sqrt(p.tone.reduce((acc, v, i) => acc + Math.pow(v - role.tone[i], 2), 0)) - (p.theme === role.theme ? 25 : 0),
     })).sort((a, b) => a.d - b.d).slice(0, 4).map((x) => ({ role: x.p, score: scoreRole(x.p, state) }));
 
@@ -550,9 +558,10 @@
   function prefsFromAnswers(answers) {
     const acc = {};
     (answers || []).forEach((a) => {
+      // live (E5) answers carry their own tone vector; curated answers look theirs up
       const q = ALL_Q[a.qid];
-      if (!q) return;
-      const p = q.opts[a.opt].p;
+      const p = a.p || (q && q.opts[a.opt] && q.opts[a.opt].p);
+      if (!p) return;
       Object.keys(p).forEach((d) => { (acc[d] = acc[d] || []).push(p[d]); });
     });
     const out = {};
@@ -562,7 +571,7 @@
 
   function nextQuestion(roleId, answers) {
     const role = roleById(roleId);
-    const base = THEME_Q[role.theme];
+    const base = THEME_Q[role.theme] || THEME_Q.strategy;
     if (answers.length < 2) return { q: base[answers.length], reason: null };
     const { prefs } = prefsFromAnswers(answers);
     let best = null;
@@ -646,10 +655,10 @@
   const CERT_COST = { S: 6000, M: 15000, L: 30000 };
 
   function draftRoadmap(roleId, state) {
-    const role = roleById(roleId) || roleById('urban-planner');
+    const role = roleById(roleId) || firstRole();
     const c = Object.assign({ hours: 8, budget: 'low-cost', geo: 'india-metro' }, state.constraints || {});
     const s = scoreRole(role, state);
-    const T = THEME_TASK[role.theme];
+    const T = THEME_TASK[role.theme] || { audit: `a small self-run version of one core ${role.title} task`, project: `a portfolio case study of a real ${role.title} problem`, community: `a ${role.title} community or meetup`, hearing: `one open meeting where ${role.title}s make decisions` };
     const india = c.geo !== 'global';
     const geoTag = india ? 'india' : 'global';
     // Keep alternatives that fit the constraints; the one whose budget route matches best comes first.
@@ -716,12 +725,14 @@
 
     // Phase 4 — strategic entry
     const myTop = s.covered[0] ? s.covered[0].label : 'delivery';
+    const themeLabel = ((D.themes || []).find((t) => t.id === role.theme) || (D.seedThemes || []).find((t) => t.id === role.theme) || { label: 'Related' }).label;
+    const employerText = role.ai || !role.employers || !role.employers.length ? `organisations hiring ${role.title}s` : role.employers.slice(0, 2).map((e) => lc(e[0])).join(' and ');
     phases.push({ n: 4, minWeeks: MIN_WEEKS[4], title: 'Strategic Entry & Bridge Roles', gain: `Uses your ${myTop.toLowerCase()} strength as the way in.`, risk: 'No plan guarantees a job offer; expect several rounds.', slots: [
       { key: 'bridge', alts: fit([
-        { title: `Target a bridge role: ${myTop} inside ${an(D.themes.find((t) => t.id === role.theme).label)} ${D.themes.find((t) => t.id === role.theme).label.toLowerCase()} organisation`, tests: 'Can you enter the industry without a full title reset?', hrs: 12, cost: 0, prereq: 'Portfolio', caveat: 'Bridge roles can become a comfortable trap — set a review date.' },
+        { title: `Target a bridge role: ${myTop} inside ${an(themeLabel)} ${themeLabel.toLowerCase()} organisation`, tests: 'Can you enter the industry without a full title reset?', hrs: 12, cost: 0, prereq: 'Portfolio', caveat: 'Bridge roles can become a comfortable trap — set a review date.' },
         { title: `Internal move: ${role.theme === 'climate' ? 'join your company’s sustainability' : role.theme === 'urban' ? 'join a public-sector or infra project at your company' : 'join your company’s strategy / transformation'} team`, tests: 'Is there a lower-risk path inside your current employer?', hrs: 10, cost: 0, geo: 'india', prereq: 'A sponsor internally', caveat: 'Depends on what your employer has.' }]) },
       { key: 'apply', alts: fit([
-        { title: `Apply to 10 targeted roles at ${role.employers.slice(0, 2).map((e) => lc(e[0])).join(' and ')}`, tests: 'Which kind of employer responds to your profile?', hrs: 20, cost: 0, geo: 'india', prereq: 'Portfolio + 2 references', caveat: 'Response rates for career-changers are often under 10%.' },
+        { title: `Apply to 10 targeted roles at ${employerText}`, tests: 'Which kind of employer responds to your profile?', hrs: 20, cost: 0, geo: 'india', prereq: 'Portfolio + 2 references', caveat: 'Response rates for career-changers are often under 10%.' },
         { title: 'Apply to 10 remote-first organisations; plan for time-zone overlap', tests: 'Is the global market open to you?', hrs: 20, cost: 0, geo: 'global', prereq: 'Portfolio + 2 references', caveat: 'Remote roles attract global competition.' }]) },
       { key: 'network', alts: fit([
         { title: 'Ask 2 people from Phase 1 for referrals or introductions', tests: 'Has your network in the field grown enough?', hrs: 4, cost: 0, prereq: 'Kept in touch since Phase 1', caveat: 'Referrals depend on relationships, not asks.' }]) },

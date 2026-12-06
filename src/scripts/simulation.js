@@ -38,8 +38,55 @@
       deliverables: [['Emissions inventory', 'Scope 1–3 baseline with assumptions', 'Sustainability head, auditors', '1–3 months'], ['Disclosure section', 'BRSR / GRI section with evidence', 'Regulators, investors', '4–8 weeks'], ['Supplier scorecard', 'Ranking suppliers by impact + risk', 'Procurement', '2–6 weeks'], ['Transition plan', 'Pathway to an interim target', 'Board', '2–4 months']],
     },
   };
-  const M = THEME_MEDIA[role.theme];
+  const M = THEME_MEDIA[role.theme] || THEME_MEDIA.strategy; // AI-generated themes fall back to neutral placeholders
   const DIMS = D.toneDims;
+  const LIVE = P.LIVE;
+  // ---------- live simulation (E3 reality+tone → E2 Pexels photos, E1 YouTube + LLM curation) ----------
+  let sim = (P.state.sims && P.state.sims[roleId]) || null;
+  let simBusy = false;
+  let simErr = '';
+  const seedTone = role.tone.slice();
+  function applySimTone() {
+    if (sim && sim.reality && sim.reality.tone) {
+      const by = {}; sim.reality.tone.forEach((t) => { by[t.dim] = t; });
+      role.tone = DIMS.map((d, i) => (by[d.id] ? Math.round(by[d.id].score) : seedTone[i]));
+    } else role.tone = seedTone.slice();
+  }
+  applySimTone();
+  const toneReason = (id) => { const t = sim && sim.reality && sim.reality.tone.find((x) => x.dim === id); return t ? t.reason : ''; };
+  const liveVideos = () => (sim && sim.videos && sim.videos.length ? sim.videos : null);
+  const liveMood = () => (sim && sim.mood && sim.mood.length ? sim.mood : null);
+  const liveDeliv = () => (sim && sim.reality ? sim.reality.deliverables.map((d) => [d.name, d.what, d.forWhom, d.timeToMake]) : null);
+  const videos = () => liveVideos() || M.videos;
+  const mood = () => liveMood() || M.mood;
+  const deliverables = () => liveDeliv() || M.deliverables;
+
+  async function loadSim(force) {
+    if (!LIVE || simBusy) return;
+    if (!force && LIVE.mode === 'offline') return;
+    simBusy = true; simErr = '';
+    render();
+    const rep = P.state.reports && P.state.reports[roleId];
+    const sources = rep ? rep.sources.filter((s) => !s.adzuna).slice(0, 8).map((s) => ({ id: s.id, title: s.title, snippet: String(s.snippet || '').slice(0, 400) })) : [];
+    const r = await LIVE.attempt('E3', () => LIVE.pipe('simulation', { role: { title: role.title, upside: role.upside, tradeOff: role.tradeOff }, sources }), () => null);
+    simBusy = false;
+    if (r.data) {
+      sim = Object.assign({ at: Date.now(), grounded: sources.length }, r.data);
+      P.update((s) => { s.sims = s.sims || {}; s.sims[roleId] = sim; const ids = Object.keys(s.sims); if (ids.length > 6) delete s.sims[ids[0]]; }, { silent: true });
+      applySimTone();
+    } else simErr = r.error;
+    render();
+  }
+  function simBanner() {
+    if (!LIVE) return '';
+    if (simBusy) return P.aiWorking('E3', 'Building the board: role reality + tone (LLM) → workplace photos (Pexels) → day-in-the-life clips (YouTube) curated by AI…');
+    if (sim) {
+      const v = liveVideos(); const m = liveMood();
+      return `<div class="ai-banner">${P.provTag('ai')} <span><b>Live board</b> · deliverables &amp; tone by AI${sim.grounded ? ` (grounded in ${sim.grounded} report sources)` : ''} · ${v ? `${v.length} real clips (YouTube)` : 'clips: placeholders (no YouTube key)'} · ${m ? `${m.length} photos (Pexels)` : 'photos: placeholders (no Pexels key)'}</span>` +
+        `<span class="pb">✦ E3/E4</span>${v ? '<span class="pb">✦ E1</span>' : ''}${m ? '<span class="pb">✦ E2</span>' : ''}<span class="spacer"></span><button type="button" class="btn sm" data-sim-refresh>↻ Rebuild</button></div>`;
+    }
+    return `<div class="ai-banner is-off">⚙ <span>Curated <b>placeholder</b> media${simErr ? ` — live board unavailable: ${esc(simErr)}` : ''}.</span><span class="spacer"></span><button type="button" class="btn sm" data-sim-refresh>Build live board with AI</button></div>`;
+  }
 
   const st = () => P.state;
   const quiz = () => (st().quiz[roleId] = st().quiz[roleId] || { answers: [] });
@@ -52,6 +99,14 @@
   // ---------- zone content builders (shared by Board + Guided) ----------
   function videoCard(v, i) {
     const open = openCards.has(`v${i}`);
+    if (v.videoId) { // live: real YouTube clip picked by AI (E1)
+      return `<span class="grip">⠿ drag</span><b>▶ ${esc(v.title)}</b><br><small>${esc(v.channel || '')} · <span class="prov-tag tag-ai">${esc(v.angle)}</span> · one clip is not “a typical day”</small>` +
+        (open ? `<iframe width="100%" height="150" src="https://www.youtube-nocookie.com/embed/${esc(v.videoId)}" title="${esc(v.title)}" frameborder="0" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe>` +
+          `<p style="margin:4px 0;font-size:11px">${P.provTag('ai')} Why this clip: ${esc(v.why)}</p>` +
+          (v.paraphrase && v.paraphrase.length ? `<div class="prov-ai" style="padding:6px"><span class="prov-tag tag-ai">AI paraphrase · from title &amp; description</span><ul style="margin:4px 0;padding-left:16px">${v.paraphrase.map((s) => `<li>${esc(s)}</li>`).join('')}</ul></div>` : '') +
+          `<button type="button" class="btn sm" data-toggle-card="v${i}">Collapse</button>`
+          : `${v.thumb ? `<img src="${esc(v.thumb)}" alt="" style="width:100%;height:70px;object-fit:cover;margin:6px 0">` : '<div class="ph-img" style="height:70px">▶</div>'}<button type="button" class="btn sm" data-toggle-card="v${i}">Play / expand</button>`);
+    }
     return `<span class="grip">⠿ drag</span><b>▶ ${esc(v.t)}</b><br><small>${v.len} · Practitioner channel (placeholder link) · one clip is not “a typical day”</small>` +
       (open ? `<div class="ph-img" style="height:120px">video frame<br>(clip unavailable offline)</div>` +
         `<p style="margin:4px 0"><span class="prov-tag tag-sample">Direct quote</span> ${esc(v.quote)}</p>` +
@@ -59,7 +114,10 @@
         `<button type="button" class="btn sm" data-toggle-card="v${i}">Collapse</button>`
         : `<div class="ph-img" style="height:70px">▶ preview</div><button type="button" class="btn sm" data-toggle-card="v${i}">Play / expand</button>`);
   }
-  function moodCard(m) { return `<span class="grip">⠿</span><div class="ph-img">photo</div><small>${esc(m)}</small>`; }
+  function moodCard(m) {
+    if (m && m.src) return `<span class="grip">⠿</span><img src="${esc(m.src)}" alt="${esc(m.alt || m.query)}" style="width:100%;height:90px;object-fit:cover;margin:6px 0" draggable="false"><small>${esc(m.query)}</small><br><small class="muted">Photo: <a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.photographer)} / Pexels</a> · query by AI (E2)</small>`;
+    return `<span class="grip">⠿</span><div class="ph-img">photo</div><small>${esc(m)}</small>`;
+  }
   function delivCard(d, i) {
     const open = openCards.has(`d${i}`);
     return `<span class="grip">⠿</span><b>📄 ${esc(d[0])}</b>` + (open
@@ -72,38 +130,90 @@
   function metersHTML() {
     const mine = userSliders();
     const inf = inferredPrefs();
-    return `<p class="muted" style="font-size:11px;margin-bottom:8px">Black line = this role (curated estimate). Slider = where you’d like to be — drag it.</p>` + DIMS.map((d, i) => {
+    return `<p class="muted" style="font-size:11px;margin-bottom:8px">Black line = this role (${sim ? 'AI estimate, E4 — hover a meter for the reason' : 'curated estimate'}). Slider = where you’d like to be — drag it.</p>` + DIMS.map((d, i) => {
       const own = mine[d.id] != null;
       const v = own ? mine[d.id] : inf[d.id];
       const gap = v == null ? null : Math.abs(role.tone[i] - v);
       const gapTxt = gap == null ? '<span class="muted">not set yet</span>' : gap < 20 ? 'Close match' : gap < 35 ? 'Some gap' : '<b>Notable gap</b>';
       const prov = own ? '<span class="prov-tag tag-user">set by you</span>' : v != null ? '<span class="prov-tag tag-ai">AI · from quiz</span>' : '';
-      return `<div class="meter"><div class="row"><b>${esc(d.label)}</b>${prov}<span class="spacer"></span><span class="gap">${gapTxt}</span></div>` +
+      return `<div class="meter" title="${esc(toneReason(d.id))}"><div class="row"><b>${esc(d.label)}</b>${prov}<span class="spacer"></span><span class="gap">${gapTxt}</span></div>` +
+        (toneReason(d.id) ? `<small class="muted" style="display:block;font-size:11px">${esc(toneReason(d.id))}</small>` : '') +
         `<div class="track ${own ? 'prov-user' : v != null ? 'prov-ai' : ''}"><span class="role-mark" style="left:${role.tone[i]}%" title="Role: ${role.tone[i]}"></span></div>` +
         `<input type="range" min="0" max="100" value="${v == null ? 50 : v}" data-slider="${d.id}" aria-label="${esc(d.label)}: where you'd like to be" style="${v == null ? 'opacity:.4' : ''}">` +
         `<div class="ends"><span>${esc(d.lo)}</span><span>${esc(d.hi)}</span></div></div>`;
     }).join('') + (Object.keys(mine).length ? `<button type="button" class="link-btn" data-reset-sliders>Reset my sliders to quiz inference</button>` : '');
   }
 
+  // ---------- E5: adaptive questions written live; each option carries a tone vector the code scores ----------
+  let qBusy = false;
+  let qFailed = false; // after one failure this session, use the curated questions
+  function focusDim() {
+    const prefs = AI.gutCheck(roleId, quiz().answers, {}).prefs;
+    let best = null; let bestScore = -1;
+    DIMS.forEach((d, i) => {
+      const known = prefs[d.id] != null;
+      const score = known ? Math.abs(role.tone[i] - prefs[d.id]) : Math.abs(role.tone[i] - 50) + 20;
+      if (score > bestScore) { bestScore = score; best = d; }
+    });
+    return best;
+  }
+  async function fetchQ() {
+    if (qBusy) return;
+    qBusy = true;
+    const q = quiz();
+    const n = q.answers.length;
+    const f = focusDim();
+    const tone = {}; DIMS.forEach((d, i) => { tone[d.id] = role.tone[i]; });
+    const r = await LIVE.attempt('E5', () => LIVE.ai('E5', { role: role.title, index: n + 1, focus: `${f.id} (${f.label}: ${f.lo} ↔ ${f.hi})`, tone, previous: q.answers.map((a) => ({ question: a.text || a.qid, answer: a.t || `option ${a.opt + 1}` })) }), () => null);
+    qBusy = false;
+    if (r.data && quiz().answers.length === n) {
+      P.update(() => { quiz().pending = { id: `live-${n}-${Date.now()}`, n, text: r.data.text, reason: r.data.reason, opts: r.data.options.map((o) => ({ t: o.t, p: Object.fromEntries(o.p.map((x) => [x.dim, Math.round(x.score)])) })) }; }, { silent: true });
+    } else if (!r.data) qFailed = true;
+    refreshDynamic();
+  }
+  const liveQuiz = () => LIVE && LIVE.mode !== 'offline' && !qFailed;
+
   function quizHTML() {
     const q = quiz();
     if (q.answers.length >= 3) return feedbackHTML();
-    const nx = AI.nextQuestion(roleId, q.answers);
-    return `<p class="wire-label">Question ${q.answers.length + 1} of 3 · answer before any feedback</p>` +
+    let nx;
+    if (liveQuiz()) {
+      if (!q.pending || q.pending.n !== q.answers.length) { setTimeout(fetchQ, 0); return `<p class="wire-label">Question ${q.answers.length + 1} of 3</p>${P.aiWorking('E5', 'Writing a scenario that probes what we know least about…')}`; }
+      nx = { q: { id: q.pending.id, text: q.pending.text, opts: q.pending.opts }, reason: q.pending.reason, live: true };
+    } else nx = AI.nextQuestion(roleId, q.answers);
+    return `<p class="wire-label">Question ${q.answers.length + 1} of 3 · answer before any feedback ${nx.live ? LIVE.poweredBy('E5', true) : ''}</p>` +
       (nx.reason ? `<p class="probe prov-ai" style="font-size:11px">${P.provTag('ai')} ${esc(nx.reason)}</p>` : '') +
-      `<p><b>${esc(nx.q.text)}</b></p>${nx.q.opts.map((o, i) => `<button type="button" class="opt" data-answer="${nx.q.id}|${i}">${esc(o.t)}</button>`).join('')}` +
+      `<p><b>${esc(nx.q.text)}</b></p>${nx.q.opts.map((o, i) => `<button type="button" class="opt" data-answer="${esc(nx.q.id)}|${i}">${esc(o.t)}</button>`).join('')}` +
       (q.answers.length ? `<button type="button" class="link-btn" data-quiz-back>← change previous answer</button>` : '');
   }
 
+  // ---------- E6: gaps computed by code (gutCheck), wording by the LLM — never a verdict ----------
+  let fbBusy = false;
+  const ansSig = () => quiz().answers.map((a) => `${a.qid}:${a.opt}`).join('|');
+  async function fetchFeedback(fb) {
+    if (fbBusy) return;
+    fbBusy = true;
+    const sig = ansSig();
+    const gaps = DIMS.filter((d) => fb.prefs[d.id] != null).map((d) => { const i = DIMS.indexOf(d); return { dim: d.label, role: role.tone[i], you: fb.prefs[d.id], gap: role.tone[i] - fb.prefs[d.id] }; });
+    const r = await LIVE.attempt('E6', () => LIVE.ai('E6', { role: role.title, gaps, answers: quiz().answers.map((a) => ({ q: a.text || a.qid, a: a.t || a.opt })), alts: fb.alts.map((a) => ({ id: a.id, title: a.title })) }), () => null);
+    fbBusy = false;
+    P.update(() => { quiz().fbLive = r.data ? Object.assign({ sig }, r.data) : { sig, failed: true }; }, { silent: true });
+    refreshDynamic();
+  }
   function feedbackHTML() {
     const fb = AI.gutCheck(roleId, quiz().answers, userSliders());
-    return `<div class="feedback prov-ai"><p>${P.provTag('ai')} <b>Gut-check feedback</b></p><p style="font-size:14px"><b>${esc(fb.headline)}</b></p>` +
-      (fb.frictions.length ? `<ul>${fb.frictions.map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.text)}</li>`).join('')}</ul>` : '') +
-      (fb.type === 'aligned' ? `<p><b>▼ What could still go wrong:</b> ${esc(fb.stillWrong)}.</p>` : '') +
+    const L = quiz().fbLive && quiz().fbLive.sig === ansSig() && !quiz().fbLive.failed ? quiz().fbLive : null;
+    if (LIVE && LIVE.mode !== 'offline' && !(quiz().fbLive && quiz().fbLive.sig === ansSig())) setTimeout(() => fetchFeedback(fb), 0);
+    const pending = LIVE && LIVE.mode !== 'offline' && !(quiz().fbLive && quiz().fbLive.sig === ansSig());
+    const whyAlt = (a) => { const w = L && L.altsWhy.find((x) => x.id === a.id); return w ? w.why : a.why; };
+    return `<div class="feedback prov-ai"><p>${P.provTag('ai')} <b>Gut-check feedback</b> ${L ? LIVE.poweredBy('E6', true) : ''}</p><p style="font-size:14px"><b>${esc(L ? L.headline : fb.headline)}</b></p>` +
+      (pending ? P.aiWorking('E6', 'Putting the gaps into words — honestly, not cheerfully…') : '') +
+      (L && L.frictions.length ? `<ul>${L.frictions.map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.text)}</li>`).join('')}</ul>` : fb.frictions.length ? `<ul>${fb.frictions.map((f) => `<li><b>${esc(f.label)}:</b> ${esc(f.text)}</li>`).join('')}</ul>` : '') +
+      (L ? (L.stillWrong ? `<p><b>▼ What this can’t tell you:</b> ${esc(L.stillWrong)}</p>` : '') : fb.type === 'aligned' ? `<p><b>▼ What could still go wrong:</b> ${esc(fb.stillWrong)}.</p>` : '') +
       (fb.inconsistent.length ? `<p class="note">Your answers pulled in two directions on ${esc(fb.inconsistent.join(', '))} — worth sitting with before deciding.</p>` : '') +
       `<p style="margin-top:8px"><b>${fb.type === 'aligned' ? 'Also with a similar texture:' : 'Adjacent roles that may fit your answers better:'}</b></p>` +
-      `<ul class="plain-list">${fb.alts.map((a) => `<li style="margin-bottom:4px"><a href="#" data-open-role="${a.id}">${esc(a.title)}</a> <small class="muted">— ${esc(a.why)}</small> · <a href="${P.url(`index.html?focus=${a.id}`)}" style="font-size:12px">see on map</a></li>`).join('')}</ul>` +
-      `<p class="muted" style="font-size:11px">Feedback is rule-based on your answers${Object.keys(userSliders()).length ? ' and your slider settings' : ''}. It reflects patterns, not your future — you decide.</p>` +
+      `<ul class="plain-list">${fb.alts.map((a) => `<li style="margin-bottom:4px"><a href="#" data-open-role="${a.id}">${esc(a.title)}</a> <small class="muted">— ${esc(whyAlt(a))}</small> · <a href="${P.url(`index.html?focus=${a.id}`)}" style="font-size:12px">see on map</a></li>`).join('')}</ul>` +
+      `<p class="muted" style="font-size:11px">Gaps are computed by code from your answers${Object.keys(userSliders()).length ? ' and your slider settings' : ''}${L ? '; the wording is AI (E6)' + (Object.keys(userSliders()).length ? ', written before your slider changes' : '') : ''}. It reflects patterns, not your future — you decide.</p>` +
       `<button type="button" class="btn sm" data-quiz-reset>Retake the gut-check</button></div>`;
   }
 
@@ -117,9 +227,9 @@
   ];
   function cards() {
     const c = [];
-    M.videos.forEach((v, i) => c.push({ id: `v${i}`, x: 24 + i * 222, y: 70, w: 210, html: () => videoCard(v, i) }));
-    M.mood.forEach((m, i) => c.push({ id: `m${i}`, x: 724 + i * 150, y: 70, w: 140, html: () => moodCard(m) }));
-    M.deliverables.forEach((d, i) => c.push({ id: `d${i}`, x: 724 + i * 164, y: 250, w: 156, html: () => delivCard(d, i) }));
+    videos().slice(0, 3).forEach((v, i) => c.push({ id: `v${i}`, x: 24 + i * 222, y: 70, w: 210, html: () => videoCard(v, i) }));
+    mood().slice(0, 3).forEach((m, i) => c.push({ id: `m${i}`, x: 724 + i * 150, y: 70, w: 140, html: () => moodCard(m) }));
+    deliverables().slice(0, 4).forEach((d, i) => c.push({ id: `d${i}`, x: 724 + i * 164, y: 250, w: 156, html: () => delivCard(d, i) }));
     c.push({ id: 'meters', x: 24, y: 510, w: 650, html: () => `<span class="grip">⠿ drag</span><div id="meters">${metersHTML()}</div>`, big: true });
     c.push({ id: 'quiz', x: 724, y: 510, w: 650, html: () => `<span class="grip">⠿ drag</span><div id="quiz" class="quiz-card">${quizHTML()}</div>`, big: true });
     return c;
@@ -147,8 +257,8 @@
   function guidedHTML() {
     const z = ZONES[guidedStep];
     let body = '';
-    if (guidedStep === 0) body = M.videos.map((v, i) => `<div class="panel" style="margin-bottom:10px">${videoCard(v, i).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('');
-    if (guidedStep === 1) body = `<div class="row">${M.mood.map((m) => `<div style="flex:1">${moodCard(m).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('')}</div><h4 style="margin-top:12px">Deliverables</h4>` + M.deliverables.map((d, i) => `<div class="panel" style="margin-bottom:8px">${delivCard(d, i).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('');
+    if (guidedStep === 0) body = videos().slice(0, 3).map((v, i) => `<div class="panel" style="margin-bottom:10px">${videoCard(v, i).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('');
+    if (guidedStep === 1) body = `<div class="row">${mood().slice(0, 3).map((m) => `<div style="flex:1">${moodCard(m).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('')}</div><h4 style="margin-top:12px">Deliverables</h4>` + deliverables().slice(0, 4).map((d, i) => `<div class="panel" style="margin-bottom:8px">${delivCard(d, i).replace(/<span class="grip">.*?<\/span>/, '')}</div>`).join('');
     if (guidedStep === 2) body = `<div id="meters">${metersHTML()}</div>`;
     if (guidedStep === 3) body = `<div id="quiz" class="quiz-card">${quizHTML()}</div>`;
     return `<div class="guided"><p class="wire-label">Guided walkthrough · zone ${z.n} of 4</p><div class="zone-g"><h2>${z.n}. ${esc(z.t)}</h2><p class="muted">${esc(z.s)}</p>${body}</div>` +
@@ -159,8 +269,9 @@
   function render() {
     const done = quiz().answers.length >= 3;
     app.innerHTML = `<div class="sim-top"><a class="btn sm" href="${P.url(`pages/market-report.html?role=${roleId}`)}">← Back to Market Report</a><h1 style="font-size:18px;margin:0">${esc(role.title)} simulation</h1>` +
-      `<small class="muted">05A · curated mock media — placeholders</small><span class="spacer"></span>` +
+      `<small class="muted">05A · ${sim ? 'live media + AI estimates' : 'curated mock media — placeholders'}</small><span class="spacer"></span>` +
       `<div class="seg" role="group" aria-label="View as"><button type="button" data-view="board" aria-pressed="${view === 'board'}">Board</button><button type="button" data-view="guided" aria-pressed="${view === 'guided'}">Guided walkthrough</button></div></div>` +
+      `<div style="padding:0 16px">${simBanner()}</div>` +
       `<div id="view">${view === 'board' ? boardHTML() : guidedHTML()}</div>` +
       `<div class="decision-bar"><a class="btn" href="${P.url(`index.html?focus=${roleId}`)}">Explore another bubble</a><span class="spacer"></span>` +
       `<small class="muted">${done ? 'Gut-check done.' : 'Tip: try the gut-check first (zone 4).'} The direction is your call.</small>` +
@@ -189,15 +300,20 @@
     const tc = t.closest('[data-toggle-card]');
     if (tc) { const id = tc.dataset.toggleCard; if (openCards.has(id)) openCards.delete(id); else openCards.add(id); refreshCard(id); return; }
     const a = t.closest('[data-answer]');
+    if (t.closest('[data-sim-refresh]')) { loadSim(true); return; }
     if (a) {
       const [qid, opt] = a.dataset.answer.split('|');
-      P.update((s) => { quiz().answers.push({ qid, opt: Number(opt) }); }, { silent: true });
+      const pend = quiz().pending;
+      P.update(() => {
+        if (pend && pend.id === qid) { const o = pend.opts[Number(opt)]; quiz().answers.push({ qid, opt: Number(opt), p: o.p, text: pend.text, t: o.t }); delete quiz().pending; }
+        else quiz().answers.push({ qid, opt: Number(opt) });
+      }, { silent: true });
       refreshDynamic();
       if (quiz().answers.length >= 3) document.getElementById('announcer').textContent = 'Gut-check feedback is ready.';
       return;
     }
-    if (t.closest('[data-quiz-back]')) { P.update(() => { quiz().answers.pop(); }, { silent: true }); refreshDynamic(); return; }
-    if (t.closest('[data-quiz-reset]')) { P.update(() => { quiz().answers = []; }, { silent: true }); refreshDynamic(); return; }
+    if (t.closest('[data-quiz-back]')) { P.update(() => { quiz().answers.pop(); delete quiz().pending; }, { silent: true }); refreshDynamic(); return; }
+    if (t.closest('[data-quiz-reset]')) { P.update(() => { quiz().answers = []; delete quiz().pending; delete quiz().fbLive; }, { silent: true }); refreshDynamic(); return; }
     if (t.closest('[data-reset-sliders]')) { P.update((s) => { s.tonePrefs[roleId] = {}; }, { silent: true }); refreshDynamic(); return; }
     const z = t.closest('[data-bzoom]');
     if (z) { const vp = document.getElementById('bvp'); zoomBoard(bv.k * (z.dataset.bzoom === '1' ? 1.2 : 1 / 1.2), vp.clientWidth / 2, vp.clientHeight / 2); return; }
@@ -267,4 +383,5 @@
   window.addEventListener('resize', () => { if (view === 'board') fitBoard(); });
 
   render();
+  if (!sim) loadSim(false);
 })();

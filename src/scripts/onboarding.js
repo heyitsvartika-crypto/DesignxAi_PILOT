@@ -17,6 +17,16 @@
   const dismissed = new Set();
   let draftingNow = false;
   let debounce = null;
+  const LIVE = P.LIVE;
+  let suggestLive = false;   // did the current suggestions come from the live model?
+  let suggestSeq = 0;        // drops stale responses when the user keeps typing
+  let readBack = '';
+  let cvOpen = false;
+  let cvBusy = false;
+  let cvNote = '';
+  let cvDrafted = false;
+  let listening = false;
+  let recog = null;
   const t0 = Date.now();
 
   const EXAMPLES = [
@@ -52,6 +62,9 @@
         `<label class="field" style="flex:1">Years of experience<input type="number" min="0" max="50" data-f="years" value="${esc(draft.years)}"></label></div>` +
         `<label class="field">In your own words — what’s prompting this change? <small>(optional · 2–3 lines · the AI will suggest how to read it, you decide)</small>` +
         `<textarea data-f="story" placeholder="e.g. I’ve been in operations for 12 years and I’m curious about…">${esc(draft.story)}</textarea></label>` +
+        (cvDrafted ? `<p class="note" style="margin-top:-6px">${P.provTag('ai')} The text above is an AI draft from your CV — edit it so it sounds like you. ${LIVE ? LIVE.poweredBy('A2', true) : ''}</p>` : '') +
+        `<div class="row" style="margin-top:-6px">${micBtn()}<button type="button" class="link-btn" data-cv-toggle>${cvOpen ? 'Hide CV paste' : 'Or paste your CV / LinkedIn — AI drafts this for you'}</button></div>` +
+        (cvOpen ? cvHTML() : '') +
         `<div class="row"><span class="muted" style="font-size:12px">Try:</span>${EXAMPLES.map((e, i) => `<button type="button" class="link-btn" data-example="${i}">${esc(e.label)}</button>`).join('')}</div>` +
         `<div id="suggest-area" style="margin-top:12px">${suggestHTML()}</div>`;
     } else {
@@ -70,11 +83,79 @@
       `<button type="button" class="btn-hero" data-nav="next">${hero}</button></div></div>`;
   }
 
+  // A3 — voice dictation (browser Web Speech API: free, no key)
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  function micBtn() {
+    if (!SR) return `<span class="muted" style="font-size:12px" title="This browser has no Web Speech API (try Chrome or Edge)">🎙 voice not supported in this browser</span>`;
+    return `<button type="button" class="btn sm" data-mic aria-pressed="${listening}">${listening ? '■ Stop dictation' : '🎙 Speak instead'}</button>`;
+  }
+  function toggleMic() {
+    if (!SR) return;
+    if (listening && recog) { recog.stop(); return; }
+    recog = new SR();
+    recog.lang = 'en-IN'; recog.interimResults = true; recog.continuous = true;
+    const base = draft.story ? draft.story.trim() + ' ' : '';
+    let finalText = '';
+    const tStart = Date.now();
+    recog.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript + ' '; else interim += ev.results[i][0].transcript;
+      }
+      draft.story = (base + finalText + interim).trim();
+      const ta = app.querySelector('[data-f="story"]');
+      if (ta) ta.value = draft.story;
+    };
+    recog.onerror = (ev) => { if (LIVE) LIVE.record([{ seq: `v${Date.now()}`, useCase: 'A3', name: LIVE.name('A3'), kind: 'browser', provider: 'Web Speech API (browser)', ok: false, error: ev.error }]); };
+    recog.onend = () => {
+      listening = false;
+      if (LIVE && finalText.trim()) LIVE.record([{ seq: `v${Date.now()}`, useCase: 'A3', name: LIVE.name('A3'), kind: 'browser', provider: 'Web Speech API (browser)', model: 'speech recognition · en-IN', ok: true, ms: Date.now() - tStart, output: finalText.trim() }]);
+      document.getElementById('card').innerHTML = cardHTML();
+      renderSummary();
+      if (finalText.trim()) runSuggest();
+    };
+    listening = true;
+    try { recog.start(); } catch (e) { listening = false; }
+    document.getElementById('card').innerHTML = cardHTML();
+  }
+
+  // A2 — CV / LinkedIn paste → role, years, first-person story draft
+  function cvHTML() {
+    return `<div class="panel" style="margin:10px 0;padding:12px"><label class="field">Paste your CV or LinkedIn “About + Experience” <small>(sent only to the AI provider for this one call; not stored on a server)</small>` +
+      `<textarea data-cv rows="6" placeholder="Paste text here…"></textarea></label>` +
+      `<div class="row"><button type="button" class="btn sm" data-cv-run ${cvBusy ? 'disabled' : ''}>Draft my answers from this</button></div>${cvBusy ? P.aiWorking('A2', 'Reading your CV…') : ''}` +
+      (cvNote ? `<p class="muted" style="font-size:12px">${cvNote}</p>` : '') + `</div>`;
+  }
+  async function runCV() {
+    const ta = app.querySelector('[data-cv]');
+    const text = ta ? ta.value.trim() : '';
+    if (text.length < 40) { cvNote = 'Paste a bit more — at least a few lines of your experience.'; document.getElementById('card').innerHTML = cardHTML(); return; }
+    cvBusy = true; cvNote = '';
+    document.getElementById('card').innerHTML = cardHTML();
+    app.querySelector('[data-cv]').value = text;
+    const r = await LIVE.attempt('A2', () => LIVE.ai('A2', { text: text.slice(0, 12000) }), () => null);
+    cvBusy = false;
+    if (r.data) {
+      const d = r.data;
+      if (d.currentRole) draft.currentRole = d.currentRole;
+      if (d.years != null) draft.years = String(d.years);
+      if (d.story) draft.story = d.story;
+      draft.cvDraft = { domain: d.domain, projects: d.projects || [] };
+      cvOpen = false; cvDrafted = true;
+      document.getElementById('card').innerHTML = cardHTML();
+      renderSummary();
+      runSuggest();
+    } else {
+      cvNote = `The AI couldn’t read this right now (${esc(r.error || 'unavailable')}). CV parsing has no offline fallback — type a few lines in the box above instead.`;
+      document.getElementById('card').innerHTML = cardHTML();
+    }
+  }
+
   function suggestHTML() {
-    if (draftingNow) return `<p class="drafting">AI is reading your words…</p>`;
+    if (draftingNow) return P.aiWorking('A1', 'AI is reading your words…');
     const pending = suggestions.filter((c) => !dismissed.has(c.dim + c.value) && !draft.chips.some((a) => a.dim === c.dim && a.value === c.value));
     if (!pending.length && !draft.chips.length) return draft.story && draft.story.length > 8 ? `<p class="muted" style="font-size:13px">No clear signals in that text — that’s fine, you can choose directly.</p>` : '';
-    return (pending.length ? `<h4>Draft for your review ${P.provTag('ai')}</h4><p class="muted" style="font-size:12px">Suggested from your words. Nothing is applied until you accept it.</p>` +
+    return (readBack && pending.length ? `<p class="readback">${esc(readBack)}</p>` : '') + (pending.length ? `<h4>Draft for your review ${P.provTag('ai')} ${LIVE ? LIVE.poweredBy('A1', suggestLive) : ''}</h4><p class="muted" style="font-size:12px">Suggested from your words. Nothing is applied until you accept it.</p>` +
       pending.map((c) => `<span class="suggest-chip prov-ai" title="Because you wrote: “${esc(c.because)}”">${esc(c.label)} <small>· “${esc(c.because)}”</small>` +
         `<button type="button" data-accept="${esc(c.dim)}|${esc(c.value)}">✓ Accept</button><button type="button" data-dismiss="${esc(c.dim)}|${esc(c.value)}">✕</button></span>`).join('') : '') +
       (draft.chips.length ? `<h4 style="margin-top:10px">Accepted by you</h4>` + draft.chips.map((c) => `<span class="suggest-chip prov-user">✓ ${esc(c.label)} <button type="button" data-unaccept="${esc(c.dim)}|${esc(c.value)}">undo</button></span>`).join('') : '');
@@ -107,14 +188,23 @@
   function renderSuggest() { const el = document.getElementById('suggest-area'); if (el) el.innerHTML = suggestHTML(); document.getElementById('summary').innerHTML = summaryHTML(); }
   function renderSummary() { document.getElementById('summary').innerHTML = summaryHTML(); }
 
-  function runSuggest() {
+  // A1 — live intent interpretation (Gemini → Groq); rule-based fallback from ai-mock.js
+  async function runSuggest() {
+    const story = draft.story || '';
+    if (story.trim().length < 8) { suggestions = []; readBack = ''; renderSuggest(); return; }
+    const my = ++suggestSeq;
     draftingNow = true;
     renderSuggest();
-    AI.drafting(600).then(() => {
-      draftingNow = false;
-      suggestions = AI.suggestIntent(draft.story);
-      renderSuggest();
-    });
+    const roles = P.D.professions.map((r) => ({ id: r.id, title: r.title }));
+    const r = LIVE
+      ? await LIVE.attempt('A1', () => LIVE.ai('A1', { story, currentRole: draft.currentRole || 'not given', years: draft.years || 'not given', roles }), () => AI.drafting(400).then(() => ({ chips: AI.suggestIntent(story), readBack: '' })))
+      : { data: { chips: AI.suggestIntent(story) }, live: false };
+    if (my !== suggestSeq) return; // a newer request superseded this one
+    draftingNow = false;
+    suggestLive = r.live;
+    suggestions = ((r.data && r.data.chips) || []).map((c) => (c.dim === 'curiousRole' && !/curious/i.test(c.label) ? Object.assign({}, c, { label: `Already curious about: ${P.roleById(c.value).title}` }) : c));
+    readBack = (r.data && r.data.readBack) || '';
+    renderSuggest();
   }
 
   function applyChip(c) {
@@ -133,6 +223,8 @@
 
   function finish() {
     draft.mode = AI.startingMode(draft);
+    // A4 — deliberately NOT AI: a transparent rule the user can predict and challenge.
+    if (LIVE) LIVE.noAI('A4', `Starting mode "${draft.mode}" from rules: context=${draft.context || '—'}, urgency=${draft.urgency || '—'}, clarity=${draft.clarity || '—'}. Kept rule-based on purpose.`);
     P.update((s) => {
       s.intent = draft;
       s.constraints = { hours: cons.hours, budget: cons.budget, geo: cons.geo, incomeFloor: cons.incomeFloor };
@@ -178,6 +270,9 @@
       render();
       return;
     }
+    if (t.closest('[data-mic]')) { toggleMic(); return; }
+    if (t.closest('[data-cv-toggle]')) { cvOpen = !cvOpen; document.getElementById('card').innerHTML = cardHTML(); return; }
+    if (t.closest('[data-cv-run]')) { runCV(); return; }
     const ex = t.closest('[data-example]');
     if (ex) {
       const e2 = EXAMPLES[Number(ex.dataset.example)];
@@ -210,10 +305,10 @@
     if (!f) return;
     if (f === 'incomeFloor') cons.incomeFloor = e.target.value; else draft[f] = e.target.value;
     renderSummary();
-    if (f === 'story') { clearTimeout(debounce); debounce = setTimeout(runSuggest, 900); }
+    if (f === 'story') { cvDrafted = false; clearTimeout(debounce); debounce = setTimeout(runSuggest, 1400); } // longer pause = fewer free-tier calls
   });
 
   setInterval(() => { if (document.getElementById('summary') && !document.activeElement.matches('input, textarea')) renderSummary(); }, 5000);
   render();
-  if (draft.story) suggestions = AI.suggestIntent(draft.story);
+  if (draft.story) runSuggest();
 })();
