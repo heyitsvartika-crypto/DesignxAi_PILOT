@@ -120,7 +120,7 @@
       `<p class="muted" style="font-size:12px;margin-top:8px">Models in use: ${esc((st.models && st.models.llm) || '—')} (LLM) · ${esc((st.models && st.models.embed) || '—')} (embeddings)${st.models && st.models.groq ? ` · ${esc(st.models.groq)} (fallback)` : ''}</p></div></div>` +
 
       `<div class="panel" style="margin-top:16px"><h3>AI in the process (how this was built)</h3><p style="font-size:13px">The concept, research synthesis and this whole AI layer were built with AI in the loop: research and strategy synthesis, wireframe generation, and an AI coding agent that planned the pipelines, wrote the prompts, guardrails and fallbacks, and tested every stage. The build plan is the trace of that process.</p>` +
-      `<p><a class="btn sm" href="/docs/AI_PIPELINE_PLAN.md" target="_blank" rel="noopener">Read the AI pipeline plan →</a></p></div>`;
+      `<p><a class="btn sm" href="/docs/AI_PROCESS.md" target="_blank" rel="noopener">Read how AI was used in the process →</a> <a href="/docs/AI_PIPELINE_PLAN.md" target="_blank" rel="noopener" style="font-size:12px;margin-left:8px">the AI pipeline plan</a> · <a href="/docs/offload-log.md" target="_blank" rel="noopener" style="font-size:12px">offload log</a> · <a href="/docs/verification-log.md" target="_blank" rel="noopener" style="font-size:12px">verification log</a></p></div>`;
   }
 
   // Demo recording: anyone can load it; recording needs the keys (it calls the live services).

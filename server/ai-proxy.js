@@ -86,7 +86,8 @@ http.createServer(async (req, res) => {
     try { return await api(req, res, url); } catch (e) { return send(res, 500, { error: e.message }); }
   }
   let rel = decodeURIComponent(url.pathname);
-  if (rel === '/docs/AI_PIPELINE_PLAN.md') return fs.readFile(path.join(ROOT, 'docs', 'AI_PIPELINE_PLAN.md'), (err, d) => { res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/markdown; charset=utf-8' }); res.end(d); });
+  // project docs (plan, process write-up, logs, demo script) are part of the showcase: readable from the AI map page
+  if (rel.startsWith('/docs/') && rel.endsWith('.md')) return fs.readFile(path.join(ROOT, 'docs', path.basename(rel)), (err, d) => { res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/markdown; charset=utf-8' }); res.end(d); });
   if (rel.startsWith('/prompts/')) { // prompts are part of the showcase: readable from the AI map page
     const f = path.join(ROOT, 'server', 'prompts', path.basename(rel));
     return fs.readFile(f, (err, d) => { res.writeHead(err ? 404 : 200, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(d); });
