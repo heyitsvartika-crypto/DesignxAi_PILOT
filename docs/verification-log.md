@@ -55,3 +55,40 @@ Backfilled by Claude on 5 Dec 2026 from the session record. "Claude checked" mea
 - **Backfilling caveat:** this log was written after the fact from the session record, not kept live. The reasoning behind the AGENTS.md entries isn't in the record and is marked for the team to fill in.
 
 **Next checks worth doing before anyone relies on Stage 03:** open it in a real browser; do a keyboard-only pass and a screen-reader pass (NVDA or VoiceOver); try it on a real phone; have the teammate review it against the Definition of Done in `PROJECT_PLAN.md` §6.
+
+---
+
+## 6 Dec 2026 — live AI layer (branch `feat/live-ai`)
+
+Claude built and checked this. No human has verified any row, and **no API keys were present**, so every live model/search/data path is untested end to end.
+
+| Claim | Type | How we checked | Result |
+| :-- | :-- | :-- | :-- |
+| All new/changed server and client JS parses | Evidence | `node --check` on every file in `server/` and `src/scripts/` | Pass |
+| Proxy serves the site and `/api/status` reports keys, models and the 31-entry registry | Evidence | Fetched in the browser pane | Pass (all keys reported missing; ESCO reported available) |
+| Missing keys degrade gracefully on every stage (rule-based fallback, labelled "offline fallback") | Evidence | Drove Onboarding (A1), Reflection (B1/B2/B3), Bubble Map (C1), Report (D3/D5), Simulation (E3/E5/E6), Roadmap (F1/F4) with no `.env` | Pass: no script errors, fallback chips and banners shown, failures logged in the Inspector |
+| Offline mode renders all six screens | Evidence | Mode set to Offline; each page loaded in a frame | Pass |
+| ESCO lookup (B4) works live with no key | Evidence | "Running workshops" returned three ESCO skills | Pass |
+| Live report, AI map and AI roadmap render correctly | Evidence (partial) | **Synthetic** live payloads injected into state, then rendered | Render paths pass. Real model output may differ in shape or quality |
+| Lock guard keeps locked steps when the AI re-drafts | Evidence (partial) | Synthetic F1 plan + a lock from the rule-based draft: the locked step was re-inserted in its phase | Pass on synthetic data |
+| Prompts produce schema-valid JSON on Gemini/Groq | Hypothesis | Not run — no keys | **Untested** |
+| Embedding threshold 0.72 separates covered vs uncovered capabilities sensibly | Hypothesis | Not run | **Untested** — tune with live keys |
+| Adzuna India returns useful counts for AI-generated search terms | Hypothesis | Not run | **Untested** |
+| Free-tier quotas are enough for a full demo run | Hypothesis | Estimated ~40–60 LLM calls per full journey; the cache replays repeats | **Untested** |
+
+### 6 Dec 2026 (later) — live run with real keys
+
+Keys were in `.env` for gemini, groq, tavily, adzuna and youtube; pexels was missing (optional); ESCO needs no key. Claude ran each pipeline from a script, then drove the whole journey in the browser pane. No human has verified these rows yet.
+
+| Claim | Type | How we checked | Result |
+| :-- | :-- | :-- | :-- |
+| Prompts produce schema-valid JSON on Gemini | Evidence | Ran A1, A2, B1, B2, C1, D3, D5, E3, E5, E6, F1, F3 and F5 live | Pass after fixes: a nullable field the model left out now counts as null; the F1 guard no longer counts the string "none" as locks |
+| Gemini free tier is fast enough for a live demo | Evidence | Timed calls | Full flash models took 30–60 s or returned 503 "high demand". `gemini-3.5-flash-lite` took 1–3 s per call (F1 roadmap 6–11 s), so it is now the primary model. Groq is the fallback |
+| Embedding coverage separates covered from uncovered skills | Evidence | Live map for a sample profile | **Failed at 0.72**: every pair scored 0.80–0.93, so every skill counted as covered. Replaced by best-match coverage (each capability covers its nearest taxonomy item, if ≥ 0.80). Result: 1–3 of 5 needs covered per role, which reads sensibly |
+| Adzuna India gives counts for AI search terms | Evidence | 13 map roles sized live | Pass. Generic titles (e.g. "product manager", 22k listings) get big bubbles; the cite chip shows the search term used |
+| Adzuna copes with a 15-call burst | Evidence | Map generation | **Failed** with 429 (and a 503 once). Fixed: at most 3 calls at once, 2 retries with backoff. Map then sized all roles |
+| Advertised pay band is right | Evidence | Report for urban-planner | **Failed**: showed "₹0–1 LPA". Adzuna India's histogram buckets are 10 LPA wide. Now computed from the listings' own salary ranges (middle 50%, needs ≥ 4 salaries). Urban planner has none, so it shows the labelled estimate; supply chain manager shows ₹2–8 LPA from 9 listings |
+| Report claims are cited; uncited claims are dropped | Evidence | Live report, 13 sources | Pass. The guard dropped uncited claims and set 5-yr growth to "Insufficient evidence" when no source gave a figure |
+| Chat refuses a verdict | Evidence | Asked "Should I become an urban planner?" | Pass: labelled "Not a verdict", gave trade-offs with sources. A duplicate inline "[S3, S5]" marker bug was fixed |
+| Simulation, gut-check, roadmap work live end to end | Evidence | Browser: E3/E1 board (2 real YouTube clips), E5 questions, E6 feedback, F1 draft, lock + Part-time toggle (F2 re-draft kept the lock), F3, F4 (Tavily), F5 mentor brief | Pass, no console errors. Photos stay placeholders without a Pexels key |
+| Free-tier quotas cover a full demo run | Evidence (partial) | One full journey plus repeats used about 50 logged calls with no quota errors from Gemini | Pass for one run. Not stress-tested |

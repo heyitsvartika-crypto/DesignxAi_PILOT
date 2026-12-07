@@ -3,101 +3,59 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PIVOT · Your career map</title>
-  <meta name="description" content="Stage 03 — an origin-centred map of professions around your confirmed strengths.">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Urbanist:wght@500;600;700&display=swap">
+  <title>PIVOT · Bubble Map</title>
   <link rel="stylesheet" href="styles/main.css">
-  <link rel="stylesheet" href="styles/bubble-map.css">
 </head>
 <body data-stage="map" data-root="">
-  <a class="skip-link" href="#main">Skip to the map</a>
   <header class="topbar" id="pivot-topbar"></header>
 
-  <main id="main" class="map-home">
-    <!-- 3.1 Filter & view bar -->
+  <main class="map-home" id="main">
     <div class="map-toolbar">
-      <div class="filter-pills" role="group" aria-label="Filter roles by theme">
-        <button type="button" class="filter-pill" data-filter="all" aria-pressed="true">All</button>
-        <button type="button" class="filter-pill" data-filter="urban" aria-pressed="false">Urban &amp; Civic</button>
-        <button type="button" class="filter-pill" data-filter="strategy" aria-pressed="false">Strategy &amp; Systems</button>
-        <button type="button" class="filter-pill" data-filter="climate" aria-pressed="false">Climate &amp; Impact</button>
+      <div class="row" role="group" aria-label="Filter by theme" id="theme-pills"></div>
+      <span class="spacer"></span>
+      <div class="search">
+        <label for="role-search" class="visually-hidden">Find a role</label>
+        <input id="role-search" type="search" placeholder="Find a role… (Enter to jump)" list="role-list" autocomplete="off">
+        <datalist id="role-list"></datalist>
       </div>
-
-      <div class="toolbar-right">
-        <div class="search">
-          <label for="role-search" class="visually-hidden">Find a role by name</label>
-          <svg class="search-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="M13.5 13.5 17 17"/></svg>
-          <input id="role-search" type="search" placeholder="Find a role…" list="role-suggestions" autocomplete="off" aria-describedby="search-status">
-          <datalist id="role-suggestions"></datalist>
-          <p class="search-status" id="search-status" aria-live="polite"></p>
-        </div>
-
-        <div class="view-toggle" role="group" aria-label="View roles as">
-          <button type="button" data-view="map" aria-pressed="true">Map</button>
-          <button type="button" data-view="list" aria-pressed="false">List</button>
-        </div>
+      <div class="seg" role="group" aria-label="View as">
+        <button type="button" data-view="map" aria-pressed="true">Map</button>
+        <button type="button" data-view="list" aria-pressed="false">List</button>
       </div>
     </div>
+    <p class="status-line" id="search-status" aria-live="polite" style="padding:4px 16px;margin:0;background:#fff;border-bottom:1px solid var(--line-2)"></p>
 
-    <!-- 3.2 Origin canvas -->
-    <section id="map-view" class="map-view" aria-labelledby="map-title">
-      <div class="map-canvas" id="map-canvas" tabindex="0" aria-describedby="map-help" aria-label="Career map. Arrow keys pan, plus and minus zoom, 0 recenters.">
-        <svg id="map-svg" class="map-svg" role="group" aria-label="Professions arranged around your strengths"></svg>
-      </div>
+    <section class="map-stage" id="map-stage" tabindex="0" aria-label="Career map. Drag to pan, scroll or +/− to zoom, 0 to recenter, arrow keys pan.">
+      <svg id="map-svg"><g id="world"></g></svg>
 
       <div class="map-intro">
-        <h1 id="map-title">Roles around your strengths</h1>
-        <p>You're at the centre. Closer roles need fewer new skills. Hover to preview, click to open a role's market report.</p>
+        <p class="wire-label">03 · Bubble map</p>
+        <h1>Roles around your strengths</h1>
+        <p>You’re at the centre. <b>Distance</b> = new skills you’d need. <b>Size</b> = market size &amp; viability — <i>not</i> personal fit. Hover to preview, click to open. Drag a bubble to the Saved tray to keep it.</p>
+        <div class="legend-prov"><span class="prov-tag tag-user">✓ you</span> centre = your confirmed capabilities · <span class="prov-tag tag-ai">AI</span> placement &amp; Match Signal</div>
       </div>
+      <div id="sample-banner"></div>
+      <div class="preview prov-ai" id="preview" hidden></div>
 
-      <div class="map-source" id="map-source"></div>
-
-      <div class="preview-card" id="preview-card" aria-hidden="true" hidden></div>
-
-      <!-- 3.3 Floating bottom bar -->
-      <div class="map-bottom">
-        <p class="deep-hint" id="deep-hint"></p>
-        <div class="map-bottom-bar" role="toolbar" aria-label="Map controls">
-          <button type="button" class="ctrl" data-zoom="out" aria-label="Zoom out">−</button>
-          <output class="zoom-level" id="zoom-level" aria-label="Zoom level">100%</output>
-          <button type="button" class="ctrl" data-zoom="in" aria-label="Zoom in">+</button>
-          <button type="button" class="ctrl ctrl-text" data-recenter>Recenter</button>
-          <span class="bar-divider" aria-hidden="true"></span>
-          <p class="legend">Distance = New skills · Size = Market size</p>
-        </div>
+      <div class="map-bottom" role="toolbar" aria-label="Map controls">
+        <button type="button" class="btn sm" data-zoom="-1" aria-label="Zoom out">−</button>
+        <output id="zoom-level">100%</output>
+        <button type="button" class="btn sm" data-zoom="1" aria-label="Zoom in">+</button>
+        <button type="button" class="btn sm" data-recenter>Recenter</button>
+        <span class="muted">|</span>
+        <span style="font-size:12px">Distance = new skills · Size = market size</span>
+        <span id="deep-hint" class="muted" style="font-size:12px"></span>
       </div>
+      <div class="save-tray" id="save-tray"><b>★ Saved tray</b><br><span id="tray-count"></span><br><small>Drop a bubble here</small></div>
     </section>
 
-    <!-- List View: same roles, grouped by ring, for keyboard / screen-reader / linear scanning -->
-    <section id="list-view" class="list-view" aria-labelledby="list-title" hidden>
-      <div class="list-inner">
-        <header class="list-head">
-          <div>
-            <h1 id="list-title">Roles around your strengths</h1>
-            <p class="list-sub">Grouped by how many new skills each role needs. Market size reflects the market, not your personal fit.</p>
-          </div>
-          <div class="list-controls">
-            <div class="sort-group" role="group" aria-label="Sort roles by">
-              <span class="sort-label" aria-hidden="true">Sort</span>
-              <button type="button" data-sort="match" aria-pressed="true">Match Signal</button>
-              <button type="button" data-sort="market" aria-pressed="false">Market size</button>
-              <button type="button" data-sort="skills" aria-pressed="false">Fewest new skills</button>
-              <button type="button" data-sort="name" aria-pressed="false">Name</button>
-            </div>
-            <div id="list-source"></div>
-          </div>
-        </header>
-        <div id="list-groups"></div>
-      </div>
-    </section>
+    <section class="list-view" id="list-view" hidden aria-label="List view of roles"></section>
   </main>
-
-  <p id="map-help" class="visually-hidden">Tab moves between roles; Enter opens a role's market report. Each role's distance from the centre shows how many new skills it needs; its size shows market size, not personal fit.</p>
   <div id="announcer" class="visually-hidden" aria-live="polite"></div>
 
   <script src="scripts/data.js"></script>
+  <script src="scripts/ai-mock.js"></script>
+  <script src="scripts/ai-client.js"></script>
   <script src="scripts/main.js"></script>
   <script src="scripts/bubble-map.js"></script>
 </body>

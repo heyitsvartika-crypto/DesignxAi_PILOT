@@ -43,3 +43,21 @@ Earlier in the session, git was routine: checking status and branches is read-on
 So the decision moved from "AI can do it" to "a human decides". Claude didn't run the commands; it explained the two problems and offered options (branch + two commits + PR; exactly as typed; docs only). The user dismissed the question, and nothing has been committed or pushed. **Status: still unresolved.**
 
 **A second, smaller one to watch:** the Match Signal default. In a solo prototype, numeric vs band is a cosmetic choice an AI can make. Once real participants see it in think-aloud tests, the default can anchor their judgement (concept doc risk 02). Before testing, it should move from *Thinking partner* to *Never hand off*.
+
+---
+
+## 6 Dec 2026 — live AI layer (branch `feat/live-ai`)
+
+Backfilled by Claude from this session. Nothing here is committed or reviewed yet.
+
+| Date | Decision/Task | Category | Reasoning | Alternative considered |
+| :-- | :-- | :-- | :-- | :-- |
+| 2026-12-06 | Goal change: "show how AI runs the platform, free services only, no security/scalability" | Never hand off | The user set the module goal in chat. It contradicts AGENTS.md rule 9 (mock data, no backend), so Claude flagged it for the team and did **not** edit AGENTS.md. | Keeping the mock-only prototype |
+| 2026-12-06 | Choosing the free stack (Gemini + Groq fallback, Tavily, Adzuna India, ESCO, YouTube, Pexels, Web Speech) | Thinking partner | Claude proposed it in `docs/AI_PIPELINE_PLAN.md`; the user said "I will trust you". Free-tier limits and terms can change; the team should re-check before the demo. | Paid APIs; a local model (Ollama) |
+| 2026-12-06 | Creating API keys and pasting them into `.env` | Never hand off | Account creation and secrets stay with the user. Claude wrote `.env.example` with signup links and git-ignored `.env`. | Claude creating accounts (not allowed) |
+| 2026-12-06 | Writing the proxy, pipelines, prompts (`server/`), client, Inspector and per-stage wiring | Allowed with disclosure | Build work against the plan. Every AI output in the UI carries a "powered by" chip and is logged with its prompt and output in the AI Inspector. | Hand-coding |
+| 2026-12-06 | Guardrails written as code (quote checks, citation checks, verdict filter, rule 5 filter, lock guard, anti-sycophancy) | Allowed with disclosure | Prompt instructions alone aren't trustworthy; code checks are visible in the Inspector. The thresholds are guesses until tested with live keys. | Prompt-only guardrails |
+| 2026-12-06 | Keeping A4 (starting mode), C5 (Match Signal) and D4 (forecast curve) deliberately non-AI | Thinking partner | Users must be able to predict and challenge these. Shown on the AI map page as design decisions. | Letting the LLM score fit or draw forecasts |
+| 2026-12-06 | AI writes the user-visible roles on the Bubble Map (C1) | Thinking partner | It changes the product from 15 curated roles to a personal universe. Bubble size still comes from live job data, not the model. Seeded roles stay one click away. Team to confirm. | Keeping the 15 curated roles and only re-scoring them |
+| 2026-12-06 | Live tuning after keys arrived: switching to flash-lite, best-match embedding coverage, Adzuna throttling, pay band from listings | Allowed with disclosure | Claude found each problem in live runs and fixed it (see verification log). The coverage rule and the pay-band rule shape what users see, so the team should review them. | Keeping the slower full model; raising the embedding threshold; hiding pay |
+| 2026-12-07 | Recording the demo journey (`server/demo/`) and writing the process summary (`docs/AI_PROCESS.md`) | Allowed with disclosure | Claude recorded and verified the demo, and drafted the summary from these logs and git history. The summary describes the team's own process, so the team should check it says what they would say before submitting it. | Team writing the summary by hand |

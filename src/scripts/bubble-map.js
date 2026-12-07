@@ -1,746 +1,484 @@
-/*
- * Stage 03 — Bubble Map Home.
- * Encoding (fixed): centre = your confirmed capabilities · distance = new skills required (3 rings)
- * · bubble size = market size & viability (never personal fit) · bubbles = professions only.
- * Map and List View render the same roles, filter and search.
- */
+/* Stage 03 — Bubble Map: pan, zoom, search-to-pan, hover preview, click-to-open, drag-to-save, List View. */
 (function () {
   'use strict';
-
   const P = window.PIVOT;
-  const DATA = window.PIVOT_DATA;
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-
-  // World geometry in SVG user units, origin at (0, 0).
-  const ORBIT = { 1: 160, 2: 290, 3: 420 };
-  const DEEP_ORBIT = 550; // deeper frontier roles, revealed on zoom-out or by a matching filter
-  const ORIGIN_R = 64;
-  const FIT_RADIUS = 510; // world radius framed at 100%
-  const DEEP_REVEAL_ZOOM = 0.8;
-  const ZOOM_MIN = 0.5;
-  const ZOOM_MAX = 2.5;
-  const ZOOM_STEP = 1.25;
-  const LABEL_PX = 13; // on-screen label size, held constant while zooming
-  const LABEL_MIN_PX = 10; // legibility floor on small screens / far zoom-out
-
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const $ = (sel) => document.querySelector(sel);
-
-  const els = {
-    mapView: $('#map-view'),
-    listView: $('#list-view'),
-    canvas: $('#map-canvas'),
-    svg: $('#map-svg'),
-    intro: $('.map-intro'),
-    bottom: $('.map-bottom'),
-    preview: $('#preview-card'),
-    zoomLevel: $('#zoom-level'),
-    deepHint: $('#deep-hint'),
-    search: $('#role-search'),
-    searchStatus: $('#search-status'),
-    suggestions: $('#role-suggestions'),
-    listGroups: $('#list-groups'),
-    announcer: $('#announcer'),
-  };
-
-  const roles = DATA.professions.map((p) => {
-    const dist = p.deep ? DEEP_ORBIT : ORBIT[p.ring];
-    const a = (p.angle * Math.PI) / 180;
-    return Object.assign({}, p, { x: dist * Math.cos(a), y: dist * Math.sin(a), r: 18 + p.market * 7 });
-  });
-  const roleById = Object.fromEntries(roles.map((r) => [r.id, r]));
-  const themeLabel = Object.fromEntries(DATA.themes.map((t) => [t.id, t.label]));
-
-  const view = { zoom: 1, panX: 0, panY: 0 }; // pan in screen px from the framed centre
-  const ui = {
-    mode: 'map',
-    filter: 'all',
-    query: '',
-    sort: 'match',
-    previewId: null,
-    highlightId: null,
-    forceRevealId: null,
-    touchArmedId: null,
-  };
-
-  let F = null; // cached frame: canvas size, framed centre, base scale
-  let world;
-  let origin;
-  const ringLabels = [];
-
-  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const AI = P.AI;
+  const D = P.D;
   const esc = P.esc;
+  const NS = 'http://www.w3.org/2000/svg';
 
-  // ---------- Geometry ----------
+  const stage = document.getElementById('map-stage');
+  const svg = document.getElementById('map-svg');
+  const world = document.getElementById('world');
+  const preview = document.getElementById('preview');
+  const tray = document.getElementById('save-tray');
+  const statusEl = document.getElementById('search-status');
+  const listView = document.getElementById('list-view');
+  const search = document.getElementById('role-search');
 
-  function measureFrame() {
-    const w = els.canvas.clientWidth;
-    const h = els.canvas.clientHeight;
-    const top = w < 900 ? els.intro.offsetTop + els.intro.offsetHeight + 12 : 24;
-    const bottom = els.bottom.offsetHeight + 36;
-    const availW = Math.max(w - 32, 120);
-    const availH = Math.max(h - top - bottom, 120);
-    F = { w, h, top, bottom, cx: w / 2, cy: top + availH / 2, base: Math.min(availW, availH) / 2 / FIT_RADIUS };
-  }
+  const BANDS = { 1: [125, 200], 2: [240, 330], 3: [370, 470] }; // ring boundaries sit in the gaps between bands
+  const BOUNDS = [215, 350, 490];
+  const DEEP_ZOOM = 0.72;
 
-  const scale = () => F.base * view.zoom;
+  let view = { x: 0, y: 0, k: 1 };
+  let theme = 'all';
+  let mode = 'map';
+  let sortKey = 'match';
+  let sortDir = -1;
+  let pulseId = null;
+  let revealed = new Set(); // deep roles revealed via search
+  let nodes = [];
+  const LIVE = P.LIVE;
+  let genBusy = false;
+  let genErr = '';
+  const capsSig = () => AI.confirmedCaps(P.state).map((c) => `${c.capId || ''}:${String(c.label).toLowerCase()}`).sort().join('|');
 
-  function toScreen(x, y) {
-    const s = scale();
-    return { x: F.cx + view.panX + x * s, y: F.cy + view.panY + y * s };
-  }
-
-  // ---------- Build SVG ----------
-
-  function svgEl(tag, attrs, parent) {
-    const el = document.createElementNS(SVG_NS, tag);
-    Object.keys(attrs).forEach((k) => el.setAttribute(k, attrs[k]));
-    if (parent) parent.appendChild(el);
-    return el;
-  }
-
-  function gradient(defs, id, stops) {
-    const g = svgEl('radialGradient', { id, cx: '50%', cy: '50%', r: '50%' }, defs);
-    stops.forEach(([offset, color, opacity]) => {
-      svgEl('stop', { offset, 'stop-color': color, 'stop-opacity': opacity == null ? 1 : opacity }, g);
+  // ---------- layout (recomputed from the user's capabilities every render) ----------
+  function layout() {
+    const st = P.state;
+    const sorted = D.professions.slice().sort((a, b) => a.angle - b.angle);
+    nodes = sorted.map((p, i) => {
+      const sc = AI.scoreRole(p, st);
+      const [lo, hi] = BANDS[sc.ring];
+      const range = sc.ring === 1 ? [4, 8] : sc.ring === 2 ? [8, 11.5] : [11.5, 18];
+      const f = Math.min(1, Math.max(0, (sc.distance - range[0]) / (range[1] - range[0])));
+      const angle = (i * 360) / sorted.length - 78; // offset keeps the top clear for ring labels
+      return { p, sc, angle, base: angle, r: lo + f * (hi - lo), size: 12 + p.market * 5, band: [lo, hi] };
     });
-    return g;
+    // simple relaxation so bubbles never overlap (keeps them inside their ring band)
+    for (let it = 0; it < 30; it++) {
+      nodes.forEach((n) => { n.x = n.r * Math.cos((n.angle * Math.PI) / 180); n.y = n.r * Math.sin((n.angle * Math.PI) / 180); });
+      let moved = false;
+      for (let a = 0; a < nodes.length; a++) {
+        for (let b = a + 1; b < nodes.length; b++) {
+          const A = nodes[a]; const B = nodes[b];
+          const need = A.size + B.size + 44 - Math.hypot(A.x - B.x, A.y - B.y); // + room for labels
+          if (need > 0) {
+            const mover = A.sc.distance >= B.sc.distance ? A : B;
+            const other = mover === A ? B : A;
+            if (mover.r < mover.band[1]) mover.r = Math.min(mover.band[1], mover.r + need / 2 + 2);
+            else if (other.r > other.band[0]) other.r = Math.max(other.band[0], other.r - need / 2 - 2);
+            // also fan the pair apart a little (≤ 9° from home) so labels stop touching
+            const dir = (((A.angle - B.angle + 540) % 360) - 180) >= 0 ? 1 : -1;
+            if (Math.abs(A.angle + dir * 1.5 - A.base) <= 9) A.angle += dir * 1.5;
+            if (Math.abs(B.angle - dir * 1.5 - B.base) <= 9) B.angle -= dir * 1.5;
+            moved = true;
+          }
+        }
+      }
+      if (!moved) break;
+    }
   }
 
-  function wrapTitle(title) {
-    if (title.length <= 16) return [title];
+  function visible(n) {
+    if (!n.p.deep) return true;
+    return view.k < DEEP_ZOOM || (theme !== 'all' && n.p.theme === theme) || revealed.has(n.p.id);
+  }
+
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    Object.keys(attrs || {}).forEach((k) => e.setAttribute(k, attrs[k]));
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+
+  function wrap(title) {
     const words = title.split(' ');
-    let best = [title];
-    let bestDiff = Infinity;
-    for (let i = 1; i < words.length; i++) {
-      const a = words.slice(0, i).join(' ');
-      const b = words.slice(i).join(' ');
-      const diff = Math.abs(a.length - b.length);
-      if (diff < bestDiff) {
-        bestDiff = diff;
-        best = [a, b];
-      }
-    }
-    return best;
+    if (title.length <= 16) return [title];
+    const lines = ['', ''];
+    words.forEach((w) => { const i = (lines[0] + ' ' + w).trim().length <= Math.ceil(title.length / 2) + 2 && !lines[1] ? 0 : 1; lines[i] = (lines[i] + ' ' + w).trim(); });
+    return lines.filter(Boolean);
   }
 
-  function buildMap() {
-    const defs = svgEl('defs', {}, els.svg);
-    const orb = gradient(defs, 'orb-fill', [['0%', '#ffe4b5'], ['45%', '#f2b65c'], ['100%', '#a5661c']]);
-    orb.setAttribute('cx', '38%');
-    orb.setAttribute('cy', '32%');
-    orb.setAttribute('r', '72%');
-    gradient(defs, 'orb-halo', [['55%', '#f0b45a', 0.3], ['100%', '#f0b45a', 0]]);
-    gradient(defs, 'origin-halo', [['50%', '#3cc4b0', 0.18], ['100%', '#3cc4b0', 0]]);
-
-    world = svgEl('g', { class: 'world' }, els.svg);
-
-    const rings = svgEl('g', { class: 'rings', 'aria-hidden': 'true' }, world);
-    [1, 2, 3].forEach((n) => {
-      svgEl('circle', { class: 'orbit', r: ORBIT[n] }, rings);
-      const t = svgEl('text', { class: 'ring-label', x: 0, y: -ORBIT[n] }, rings);
-      t.textContent = `${n} · ${DATA.rings[n].name}`;
-      ringLabels.push(t);
+  function draw() {
+    world.innerHTML = '';
+    const caps = AI.confirmedCaps(P.state);
+    BOUNDS.forEach((r, i) => {
+      el('circle', { cx: 0, cy: 0, r, class: 'ring-line' }, world);
+      const t = el('text', { x: 0, y: -r - 6, class: 'ring-label', 'text-anchor': 'middle' }, world);
+      t.textContent = `${i + 1} · ${D.rings[i + 1].name}`;
     });
+    el('line', { id: 'link', class: 'link-line', x1: 0, y1: 0, x2: 0, y2: 0, visibility: 'hidden' }, world);
+    const o = el('g', { class: 'origin-node', tabindex: 0, role: 'button', 'aria-label': `Your ${caps.length} confirmed capabilities. Opens profile.` }, world);
+    el('circle', { cx: 0, cy: 0, r: 62 }, o);
+    const lines = [`YOU · ${caps.length} confirmed`].concat(caps.slice(0, 3).map((c) => (c.label.length > 22 ? c.label.slice(0, 20) + '…' : c.label)));
+    if (caps.length > 3) lines.push(`+${caps.length - 3} more`);
+    lines.forEach((l, i) => { const t = el('text', { x: 0, y: -24 + i * 14, 'font-weight': i ? 400 : 700 }, o); t.textContent = l; });
 
-    // Origin — the user's confirmed capabilities
-    const g = svgEl('g', { class: 'origin', tabindex: '0', role: 'button' }, world);
-    svgEl('circle', { class: 'origin-halo', r: ORIGIN_R + 40 }, g);
-    svgEl('circle', { class: 'origin-core', r: ORIGIN_R }, g);
-    svgEl('circle', { class: 'focus-ring', r: ORIGIN_R + 7 }, g);
-    const title = svgEl('text', { class: 'origin-title' }, g);
-    title.textContent = 'You';
-    const sub = svgEl('text', { class: 'origin-sub' }, g);
-    origin = { el: g, title, sub };
-    bindOrigin();
-
-    // Bubbles — DOM order is tab order: ring by ring, deeper frontier last.
-    const layer = svgEl('g', { class: 'bubbles' }, world);
-    roles
-      .slice()
-      .sort((a, b) => (a.deep ? 1 : 0) - (b.deep ? 1 : 0) || a.ring - b.ring || a.angle - b.angle)
-      .forEach((role) => {
-        const b = svgEl('g', { class: 'bubble', transform: `translate(${role.x} ${role.y})`, role: 'link', 'data-id': role.id }, layer);
-        svgEl('circle', { class: 'halo', r: role.r + 16 }, b);
-        svgEl('circle', { class: 'pulse', r: role.r }, b);
-        svgEl('circle', { class: 'orb', r: role.r }, b);
-        svgEl('circle', { class: 'focus-ring', r: role.r + 6 }, b);
-        const badge = svgEl('g', { class: 'badge', transform: `translate(${role.r * 0.72} ${-role.r * 0.72})` }, b);
-        svgEl('circle', { r: 10 }, badge);
-        role.badgeText = svgEl('text', { 'text-anchor': 'middle', 'dominant-baseline': 'central' }, badge);
-        role.label = svgEl('text', { class: 'label' }, b);
-        role.lines = wrapTitle(role.title);
-        role.lines.forEach((line, i) => {
-          const ts = svgEl('tspan', { x: 0, dy: i ? '1.2em' : '0' }, role.label);
-          ts.textContent = line;
-        });
-        role.el = b;
-        role.interactive = null;
-        bindBubble(role);
-      });
-  }
-
-  // ---------- Render ----------
-
-  function applyTransform() {
-    const s = scale();
-    const tx = F.cx + view.panX;
-    const ty = F.cy + view.panY;
-    world.setAttribute('transform', `translate(${tx} ${ty}) scale(${s})`);
-    els.canvas.style.backgroundPosition = `${tx}px ${ty}px`;
-
-    // Keep text a steady on-screen size; cap it so labels shrink gracefully when zoomed far out.
-    const ls = Math.max(Math.min(LABEL_PX / s, 20), LABEL_MIN_PX / s);
-    // Labels sit on the outward side of each bubble so they never crowd the origin.
-    roles.forEach((role) => {
-      const above = role.y < -1;
-      const y = above ? -role.r - ls * 0.55 - (role.lines.length - 1) * ls * 1.2 : role.r + ls * 1.35;
-      role.label.setAttribute('font-size', ls);
-      role.label.setAttribute('y', y);
-    });
-    ringLabels.forEach((t) => t.setAttribute('font-size', ls * 0.78));
-    origin.title.setAttribute('font-size', ls * 1.6);
-    origin.title.setAttribute('y', -ls * 0.45);
-    origin.sub.setAttribute('font-size', ls * 0.85);
-    origin.sub.setAttribute('y', ls * 0.95);
-
-    els.zoomLevel.textContent = `${Math.round(view.zoom * 100)}%`;
-    refreshVisibility();
-    positionPreview();
-  }
-
-  const matchesFilter = (role) => ui.filter === 'all' || role.theme === ui.filter;
-
-  function isRevealed(role) {
-    if (!role.deep) return true;
-    return (
-      role.id === ui.forceRevealId ||
-      view.zoom <= DEEP_REVEAL_ZOOM + 0.001 ||
-      (ui.filter !== 'all' && role.theme === ui.filter)
-    );
-  }
-
-  function refreshVisibility() {
     let hiddenDeep = 0;
-    roles.forEach((role) => {
-      const revealed = isRevealed(role);
-      const active = matchesFilter(role);
-      if (!revealed && active) hiddenDeep++;
-      role.el.classList.toggle('is-hidden', !revealed);
-      role.el.classList.toggle('is-dimmed', revealed && !active);
-      const interactive = revealed && active;
-      if (role.interactive !== interactive) {
-        role.interactive = interactive;
-        role.el.setAttribute('tabindex', interactive ? '0' : '-1');
-        role.el.setAttribute('aria-hidden', String(!interactive));
-        if (!interactive && ui.previewId === role.id) hidePreview();
-      }
+    nodes.forEach((n) => {
+      if (!visible(n)) { hiddenDeep++; return; }
+      const dim = theme !== 'all' && n.p.theme !== theme;
+      const g = el('g', { class: `bubble${dim ? ' is-dim' : ''}${pulseId === n.p.id ? ' is-pulse' : ''}`, transform: `translate(${n.x},${n.y})`, tabindex: dim ? -1 : 0, role: 'link',
+        'data-id': n.p.id, 'aria-label': `${n.p.title}. Ring ${n.sc.ring} ${D.rings[n.sc.ring].name}. ${n.sc.newSkills} new skills. Market ${D.marketLabels[n.p.market]}. Match Signal ${n.sc.match.overall} AI estimate.` }, world);
+      el('circle', { class: 'halo', r: n.size + 8, fill: 'none' }, g);
+      el('circle', { class: 'b', r: n.size }, g);
+      wrap(n.p.title).forEach((l, i) => { const t = el('text', { y: n.size + 15 + i * 14 }, g); t.textContent = l; });
+      const badges = (P.state.exploredRoles.includes(n.p.id) ? '✓' : '') + (P.isSaved(n.p.id) ? '★' : '');
+      if (badges) { const b = el('text', { x: n.size * 0.8, y: -n.size * 0.7, class: 'badge' }, g); b.textContent = badges; }
+      if (n.p.deep) { const d = el('text', { y: 4, 'font-size': 10, fill: '#888' }, g); d.textContent = 'deep'; }
     });
-    els.deepHint.textContent = hiddenDeep
-      ? `Zoom out to reveal ${hiddenDeep} deeper frontier role${hiddenDeep > 1 ? 's' : ''}`
-      : '';
+    document.getElementById('deep-hint').textContent = hiddenDeep ? `· ${hiddenDeep} deeper frontier roles appear when you zoom out` : '';
+    applyView();
   }
 
-  function ariaFor(role, saved, visited) {
-    const m = P.formatMatch(role.match);
-    return `${role.title}. Ring ${role.ring}, ${DATA.rings[role.ring].name}. ` +
-      `Match Signal ${m.spoken}, AI estimate. ${DATA.marketLabels[role.market]} market, illustrative data. ` +
-      `${role.newSkills} new skills to build. Trade-off to weigh: ${role.tradeOff}.` +
-      `${saved ? ' Saved.' : ''}${visited ? ' Visited.' : ''} Opens market report.`;
+  function applyView() {
+    world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+    document.getElementById('zoom-level').textContent = `${Math.round(view.k * 100)}%`;
   }
 
-  function refreshMarks() {
-    roles.forEach((role) => {
-      const saved = P.isSaved(role.id);
-      const visited = P.isVisited(role.id);
-      role.el.classList.toggle('has-badge', saved || visited);
-      role.badgeText.textContent = saved ? '★' : visited ? '✓' : '';
-      role.el.setAttribute('aria-label', ariaFor(role, saved, visited));
-    });
-    const caps = P.state.confirmedCapabilities;
-    origin.sub.textContent = `${caps.length} strengths`;
-    origin.el.setAttribute('aria-label', `You — your confirmed strengths: ${caps.join(', ')}. Opens your profile.`);
+  function fit() {
+    const w = stage.clientWidth; const h = stage.clientHeight;
+    const k = Math.max(0.4, Math.min(1.4, Math.min(w, h) / 2 / 380));
+    view = { x: w / 2, y: h / 2 + 10, k };
   }
 
-  // ---------- Preview card ----------
-
-  function rolePreviewHTML(role) {
-    const m = P.formatMatch(role.match);
-    return `<p class="pc-eyebrow">Ring ${role.ring} · ${DATA.rings[role.ring].name} · ${esc(themeLabel[role.theme])}</p>` +
-      `<h2 class="pc-title">${esc(role.title)}</h2>` +
-      `<dl class="pc-signals">` +
-      `<div><dt>Match Signal</dt><dd><span class="chip prov-ai">${m.text}</span><span class="pc-note">AI estimate</span></dd></div>` +
-      `<div><dt>Market size</dt><dd>${DATA.marketLabels[role.market]}<span class="pc-note">Illustrative</span></dd></div>` +
-      `<div><dt>New skills</dt><dd>${role.newSkills} to build · ~${role.reusePct}% reused</dd></div>` +
-      `<div><dt>Trade-off</dt><dd class="pc-risk">${esc(role.tradeOff)}</dd></div>` +
-      `</dl>` +
-      `<p class="pc-foot">Bubble size shows market size, not personal fit.</p>` +
-      `<p class="pc-action">${ui.touchArmedId === role.id ? 'Tap again' : 'Click'} to open market report →</p>`;
+  function setZoom(k, cx, cy) {
+    const before = view.k < DEEP_ZOOM;
+    k = Math.max(0.35, Math.min(2.5, k));
+    if (cx == null) { cx = stage.clientWidth / 2; cy = stage.clientHeight / 2; }
+    view.x = cx - ((cx - view.x) * k) / view.k;
+    view.y = cy - ((cy - view.y) * k) / view.k;
+    view.k = k;
+    if (before !== view.k < DEEP_ZOOM) draw(); else applyView();
+    hidePreview();
+    persistView();
   }
 
-  function originPreviewHTML() {
-    return `<p class="pc-eyebrow">Centre · Your capability origin</p>` +
-      `<h2 class="pc-title">What you already bring</h2>` +
-      `<ul class="chip-list">${P.state.confirmedCapabilities.map((c) =>
-        `<li class="chip prov-user"><span aria-hidden="true">✓</span> ${esc(c)}</li>`).join('')}</ul>` +
-      `<p class="pc-foot">✓ Confirmed by you. Every distance on the map is measured from here.</p>` +
-      `<p class="pc-action">Click to review your profile →</p>`;
+  function persistView() { P.update((s) => { s.map = { x: view.x, y: view.y, k: view.k, w: stage.clientWidth, h: stage.clientHeight }; }, { silent: true }); }
+
+  function panTo(n, then) {
+    const tx = stage.clientWidth / 2 - n.x * view.k;
+    const ty = stage.clientHeight / 2 - n.y * view.k;
+    const sx = view.x; const sy = view.y; const t0 = performance.now();
+    const step = (t) => {
+      const f = Math.min(1, (t - t0) / 450);
+      const e = f < 0.5 ? 2 * f * f : 1 - Math.pow(-2 * f + 2, 2) / 2;
+      view.x = sx + (tx - sx) * e; view.y = sy + (ty - sy) * e;
+      applyView();
+      if (f < 1) requestAnimationFrame(step); else { persistView(); if (then) then(); }
+    };
+    requestAnimationFrame(step);
   }
 
+  // ---------- preview card ----------
+  let hideTimer = null;
+  let previewId = null;
   function showPreview(id) {
-    ui.previewId = id;
-    els.preview.innerHTML = id === 'origin' ? originPreviewHTML() : rolePreviewHTML(roleById[id]);
-    els.preview.hidden = false;
-    positionPreview();
+    clearTimeout(hideTimer);
+    const n = nodes.find((x) => x.p.id === id);
+    if (!n) return;
+    previewId = id;
+    const sc = n.sc;
+    preview.innerHTML = `<p class="wire-label">Ring ${sc.ring} · ${D.rings[sc.ring].name} ${P.provTag('ai')}</p><h3>${esc(n.p.title)}</h3>` +
+      `<dl><dt>Match Signal</dt><dd>${P.matchSignal(sc.match, { compact: true })}</dd>` +
+      `<dt>Market size</dt><dd>${D.marketLabels[n.p.market]}${n.p.marketSource === 'adzuna' ? ` · ${Number(n.p.marketCount).toLocaleString('en-IN')} live listings` : ''} ${P.citeChip(marketCite(n.p))}</dd>` +
+      `<dt>New skills</dt><dd>${sc.newSkills} (${sc.reusePct}% of what you bring reused)</dd>` +
+      `<dt>Trade-off</dt><dd>${esc(n.p.tradeOff)}</dd>` +
+      `<dt>Connected via</dt><dd>${n.p.connectedText ? `${esc(n.p.connectedText)} <small>(C4)</small>` : `${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small>`}</dd></dl>` +
+      (sc.energyNotes.length ? `<p class="note">Relies on ${esc(sc.energyNotes.join(', '))}, which you said you want less of.</p>` : '') +
+      `<div class="row"><button type="button" class="btn sm" data-open-role="${n.p.id}">Open market report →</button><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button></div>` +
+      `<p class="foot">Size = market size, not personal fit · ${n.p.ai ? `role & text by AI · size ${n.p.marketSource === 'adzuna' ? 'from live job data' : 'is an AI estimate'}` : 'all figures illustrative'}</p>`;
+    preview.hidden = false;
+    const sx = n.x * view.k + view.x; const sy = n.y * view.k + view.y;
+    const W = stage.clientWidth; const H = stage.clientHeight;
+    const pw = 290; const ph = preview.offsetHeight;
+    let left = sx + n.size * view.k + 14; if (left + pw > W - 8) left = sx - n.size * view.k - 14 - pw;
+    let top = sy - ph / 2; top = Math.max(8, Math.min(H - ph - 70, top));
+    preview.style.left = `${Math.max(8, left)}px`; preview.style.top = `${top}px`;
+    const link = document.getElementById('link');
+    link.setAttribute('x2', n.x); link.setAttribute('y2', n.y); link.setAttribute('visibility', 'visible');
+    world.querySelectorAll('.bubble').forEach((b) => b.classList.toggle('is-hot', b.dataset.id === id));
   }
-
-  function hidePreview(id) {
-    if (id && ui.previewId !== id) return;
-    ui.previewId = null;
-    ui.touchArmedId = null;
-    els.preview.hidden = true;
+  function hidePreview(delay) {
+    clearTimeout(hideTimer);
+    const go = () => {
+      preview.hidden = true; previewId = null;
+      const link = document.getElementById('link'); if (link) link.setAttribute('visibility', 'hidden');
+      world.querySelectorAll('.bubble.is-hot').forEach((b) => b.classList.remove('is-hot'));
+    };
+    if (delay) hideTimer = setTimeout(go, delay); else go();
   }
+  preview.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+  preview.addEventListener('mouseleave', () => hidePreview(250));
 
-  function positionPreview() {
-    if (!ui.previewId) return;
-    const card = els.preview;
-    if (F.w < 560) {
-      card.classList.add('is-docked');
+  // ---------- pointer: pan background, drag bubble to tray, click to open ----------
+  let ptr = null;
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.map-intro, .preview, .map-bottom, .save-tray, #sample-banner')) return;
+    const b = e.target.closest('.bubble');
+    ptr = { id: e.pointerId, sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, bubble: b && !b.classList.contains('is-dim') ? b.dataset.id : null, origin: !!e.target.closest('.origin-node'), moved: false, type: e.pointerType };
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* pointer already released */ }
+  });
+  let ghost = null;
+  stage.addEventListener('pointermove', (e) => {
+    if (!ptr || e.pointerId !== ptr.id) return;
+    const dx = e.clientX - ptr.sx; const dy = e.clientY - ptr.sy;
+    if (!ptr.moved && Math.hypot(dx, dy) > 6) { ptr.moved = true; hidePreview(); }
+    if (!ptr.moved) return;
+    if (ptr.bubble) {
+      if (!ghost) {
+        ghost = document.createElement('div');
+        ghost.className = 'drag-ghost';
+        const r = P.roleById(ptr.bubble);
+        ghost.style.width = ghost.style.height = '90px';
+        ghost.textContent = `★ ${r.title}`;
+        document.body.appendChild(ghost);
+      }
+      ghost.style.left = `${e.clientX - 45}px`; ghost.style.top = `${e.clientY - 45}px`;
+      const tr = tray.getBoundingClientRect();
+      tray.classList.toggle('is-over', e.clientX >= tr.left && e.clientX <= tr.right && e.clientY >= tr.top && e.clientY <= tr.bottom);
+    } else {
+      stage.classList.add('is-panning');
+      view.x = ptr.vx + dx; view.y = ptr.vy + dy; applyView();
+    }
+  });
+  stage.addEventListener('pointerup', (e) => {
+    if (!ptr || e.pointerId !== ptr.id) return;
+    const p = ptr; ptr = null;
+    stage.classList.remove('is-panning');
+    if (ghost) {
+      ghost.remove(); ghost = null;
+      if (tray.classList.contains('is-over')) {
+        tray.classList.remove('is-over');
+        if (!P.isSaved(p.bubble)) P.toggleShortlist(p.bubble);
+        say(`Saved ${P.roleById(p.bubble).title} to your shortlist.`);
+      } else say('Dropped outside the tray — bubbles stay where the map puts them (distance carries meaning).');
       return;
     }
-    card.classList.remove('is-docked');
-    const target = ui.previewId === 'origin' ? { x: 0, y: 0, r: ORIGIN_R } : roleById[ui.previewId];
-    const p = toScreen(target.x, target.y);
-    const rr = target.r * scale();
-    const cw = card.offsetWidth;
-    const ch = card.offsetHeight;
-    let left = p.x + rr + 18;
-    if (left + cw > F.w - 16) left = p.x - rr - 18 - cw;
-    left = clamp(left, 16, F.w - cw - 16);
-    const top = clamp(p.y - ch / 2, 16, F.h - ch - 16);
-    card.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    if (p.moved) { persistView(); return; }
+    if (p.bubble) {
+      if (p.type === 'touch' && previewId !== p.bubble) { showPreview(p.bubble); return; } // first tap previews
+      P.openRole(p.bubble);
+    } else if (p.origin) P.openDrawer('profile');
+    else hidePreview();
+  });
+  stage.addEventListener('pointercancel', () => { ptr = null; if (ghost) { ghost.remove(); ghost = null; } });
+
+  stage.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    setZoom(view.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  world.addEventListener('mouseover', (e) => { const b = e.target.closest('.bubble'); if (b && !b.classList.contains('is-dim') && !ptr) showPreview(b.dataset.id); });
+  world.addEventListener('mouseout', (e) => { const b = e.target.closest('.bubble'); if (b && !(e.relatedTarget && b.contains(e.relatedTarget))) hidePreview(250); });
+  world.addEventListener('focusin', (e) => { const b = e.target.closest('.bubble'); if (b) showPreview(b.dataset.id); });
+  world.addEventListener('keydown', (e) => {
+    const b = e.target.closest('.bubble');
+    if (b && e.key === 'Enter') { e.preventDefault(); P.openRole(b.dataset.id); }
+    if (e.target.closest('.origin-node') && e.key === 'Enter') P.openDrawer('profile');
+  });
+  stage.addEventListener('keydown', (e) => {
+    if (e.target.closest('input, .preview')) return;
+    const step = 60;
+    if (e.key === 'ArrowLeft') view.x += step; else if (e.key === 'ArrowRight') view.x -= step;
+    else if (e.key === 'ArrowUp') view.y += step; else if (e.key === 'ArrowDown') view.y -= step;
+    else if (e.key === '+' || e.key === '=') return setZoom(view.k * 1.2);
+    else if (e.key === '-') return setZoom(view.k / 1.2);
+    else if (e.key === '0') { fit(); draw(); return; }
+    else return;
+    e.preventDefault(); applyView();
+  });
+
+  document.querySelector('.map-bottom').addEventListener('click', (e) => {
+    const z = e.target.closest('[data-zoom]');
+    if (z) setZoom(view.k * (z.dataset.zoom === '1' ? 1.25 : 0.8));
+    if (e.target.closest('[data-recenter]')) { fit(); draw(); persistView(); }
+  });
+
+  function say(msg) { statusEl.textContent = msg; document.getElementById('announcer').textContent = msg; }
+
+  function marketCite(p) {
+    if (p.marketSource === 'adzuna') return { label: 'Adzuna India · live', status: 'Reported · live job-board API', source: `Advertised listings matching “${p.searchTerm}”: ${p.marketCount}`, geo: 'India', date: new Date((P.state.aiMap && P.state.aiMap.at) || Date.now()).toISOString().slice(0, 10), caveat: 'Bubble size buckets: <40, <200, <800, <3000, 3000+ listings. Advertised jobs only.' };
+    if (p.marketSource === 'model-estimate') return { label: 'AI estimate', status: 'Model estimate (live job data unavailable)', source: 'Gemini role generation (C1)', geo: 'India', date: '—', caveat: 'Not job data — add an Adzuna key for live sizing.' };
+    return { label: 'Illustrative' };
   }
 
-  // ---------- View animation ----------
+  // ---------- theme filter (dims, never removes — keeps spatial memory) ----------
+  const pills = document.getElementById('theme-pills');
+  function renderPills() {
+    if (!D.themes.some((t) => t.id === theme)) theme = 'all';
+    pills.innerHTML = D.themes.map((t) => `<button type="button" class="pill" data-theme="${t.id}" aria-pressed="${t.id === theme}">${esc(t.label)}</button>`).join('');
+    document.getElementById('role-list').innerHTML = D.professions.map((p) => `<option value="${esc(p.title)}">`).join('');
+  }
+  renderPills();
+  pills.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme]');
+    if (!b) return;
+    theme = b.dataset.theme;
+    pills.querySelectorAll('[data-theme]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    const n = nodes.filter((x) => theme === 'all' || x.p.theme === theme).length;
+    say(theme === 'all' ? 'Showing all themes.' : `${n} roles in ${b.textContent}; others dimmed, not removed.`);
+    render();
+  });
 
-  let animFrame = 0;
-
-  function animateTo(target, done) {
-    cancelAnimationFrame(animFrame);
-    if (reduceMotion) {
-      Object.assign(view, target);
-      applyTransform();
-      if (done) done();
+  // ---------- search → pan + pulse ----------
+  function findRoles(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return [];
+    const exact = D.professions.filter((p) => p.title.toLowerCase() === q);
+    if (exact.length) return exact;
+    return D.professions.filter((p) => p.title.toLowerCase().includes(q) || p.title.toLowerCase().split(' ').some((w) => w.startsWith(q)));
+  }
+  function goSearch() {
+    const q = search.value;
+    const hits = findRoles(q);
+    if (!q.trim()) { say(''); return; }
+    if (!hits.length) {
+      const words = q.toLowerCase().split(/\s+/);
+      const near = D.professions.filter((p) => words.some((w) => w.length > 2 && p.title.toLowerCase().includes(w.slice(0, 3)))).slice(0, 3);
+      say(`No role matches “${q}”.${near.length ? ` Closest: ${near.map((p) => p.title).join(', ')}.` : ' Try a broader word like “planner” or “climate”.'}`);
       return;
     }
-    const from = Object.assign({}, view);
-    const t0 = performance.now();
-    const step = (now) => {
-      const t = Math.min(1, (now - t0) / 450);
-      const e = 1 - Math.pow(1 - t, 3);
-      view.zoom = from.zoom + (target.zoom - from.zoom) * e;
-      view.panX = from.panX + (target.panX - from.panX) * e;
-      view.panY = from.panY + (target.panY - from.panY) * e;
-      applyTransform();
-      if (t < 1) animFrame = requestAnimationFrame(step);
-      else if (done) done();
+    const role = hits[0];
+    if (mode === 'list') { const row = listView.querySelector(`[data-row="${role.id}"]`); if (row) { row.scrollIntoView({ block: 'center' }); row.style.outline = '2px solid #000'; setTimeout(() => { row.style.outline = ''; }, 2000); } }
+    revealed.add(role.id);
+    if (theme !== 'all' && role.theme !== theme) { theme = 'all'; pills.querySelectorAll('[data-theme]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.theme === 'all'))); }
+    pulseId = role.id;
+    draw();
+    const n = nodes.find((x) => x.p.id === role.id);
+    say(`${hits.length > 1 ? `${hits.length} matches — showing ` : 'Found '}${role.title} · Ring ${n.sc.ring} ${D.rings[n.sc.ring].name}${role.deep ? ' (deeper frontier, now revealed)' : ''}.`);
+    if (mode === 'map') panTo(n, () => showPreview(role.id));
+    setTimeout(() => { pulseId = null; const g = world.querySelector('.is-pulse'); if (g) g.classList.remove('is-pulse'); }, 2600);
+  }
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goSearch(); } });
+  search.addEventListener('input', () => {
+    const hits = findRoles(search.value);
+    if (hits.length === 1 && hits[0].title.toLowerCase() === search.value.trim().toLowerCase()) goSearch(); // picked from datalist
+    else if (search.value.trim()) say(hits.length ? `${hits.length} match${hits.length > 1 ? 'es' : ''} — press Enter to jump to ${hits[0].title}.` : 'No match yet…');
+    else say('');
+  });
+
+  // ---------- list view (rule 6) ----------
+  function listHTML() {
+    const key = { match: (n) => n.sc.match.overall, market: (n) => n.p.market, skills: (n) => -n.sc.newSkills, name: (n) => n.p.title };
+    const cols = [['name', 'Role'], ['match', 'Match Signal (AI est.)'], ['market', 'Market size'], ['skills', 'New skills']];
+    const head = `<tr>${cols.map(([k, l]) => `<th class="${k === 'name' ? '' : 'num'}"><button type="button" data-sort="${k}">${l}${sortKey === k ? (sortDir < 0 ? ' ▼' : ' ▲') : ''}</button></th>`).join('')}<th>Trade-off</th><th></th></tr>`;
+    return `<div class="row" style="margin-bottom:12px"><div><h1>Roles around your strengths — list view</h1><p class="muted">Same data as the map, grouped by ring. Market size reflects the market, not your personal fit. ${P.citeChip({ label: 'Illustrative · India Metro · 2026 Est.' })}</p></div></div>` +
+      [1, 2, 3].map((ring) => {
+        const rows = nodes.filter((n) => n.sc.ring === ring).sort((a, b) => {
+          const va = key[sortKey](a); const vb = key[sortKey](b);
+          return (va > vb ? 1 : va < vb ? -1 : 0) * (sortKey === 'name' ? -sortDir : sortDir) * -1;
+        });
+        return `<h2>Ring ${ring} · ${D.rings[ring].name} <small class="muted">— ${D.rings[ring].blurb}</small></h2>` +
+          (rows.length ? `<table><thead>${head}</thead><tbody>${rows.map((n) => `<tr data-row="${n.p.id}" class="${theme !== 'all' && n.p.theme !== theme ? 'is-dim' : ''}">` +
+            `<td><b>${esc(n.p.title)}</b>${n.p.deep ? ' <small class="muted">(deep frontier)</small>' : ''}${P.state.exploredRoles.includes(n.p.id) ? ' <small>✓ visited</small>' : ''}</td>` +
+            `<td class="num">${P.formatMatch(n.sc.match.overall).text}</td><td class="num">${D.marketLabels[n.p.market]}</td><td class="num">${n.sc.newSkills}</td>` +
+            `<td><small>${esc(n.p.tradeOff)}</small></td>` +
+            `<td><div class="row"><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button><button type="button" class="btn sm" data-open-role="${n.p.id}">Open →</button></div></td></tr>`).join('')}</tbody></table>`
+            : `<p class="muted">No roles in this ring for your current capabilities.</p>`);
+      }).join('');
+  }
+  listView.addEventListener('click', (e) => {
+    const s = e.target.closest('[data-sort]');
+    if (!s) return;
+    if (sortKey === s.dataset.sort) sortDir *= -1; else { sortKey = s.dataset.sort; sortDir = -1; }
+    listView.innerHTML = listHTML();
+  });
+
+  document.querySelector('.seg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    mode = b.dataset.view;
+    document.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    stage.hidden = mode !== 'map';
+    listView.hidden = mode !== 'list';
+    hidePreview();
+    render();
+  });
+
+  // ---------- banner + render ----------
+  // ---------- AI map generation: C1 roles → C3 Adzuna sizes → C2 embedding coverage → C4 lines → D7 neighbours ----------
+  function aiBar() {
+    if (!LIVE) return '';
+    const m = P.state.aiMap;
+    if (genBusy) return P.aiWorking('C1', 'Generating roles for your capabilities (LLM) → sizing each with live Adzuna India listings → placing by meaning (embeddings) → writing connections…');
+    if (m && m.roles) {
+      const stale = m.sig !== capsSig();
+      const live = m.roles.filter((r) => r.marketSource === 'adzuna').length;
+      return `<div class="ai-banner${stale ? ' is-off' : ''}">${P.provTag('ai')} <span><b>AI-generated map</b> · ${m.roles.length} professions for your capabilities · ${live ? `${live} sized from live Adzuna listings` : 'sizes are AI estimates'} · placement by ${esc(m.coverage || 'embeddings')}${stale ? ' · <b>your capabilities changed since this was generated</b>' : ''}</span>` +
+        `<span class="pb">✦ C1</span><span class="pb">✦ C2</span><span class="pb">✦ C3</span><span class="pb">✦ C4</span><span class="pb pb-off" title="Match Signal is a transparent formula, not AI">⚙ C5 formula</span>` +
+        `<span class="spacer"></span><button type="button" class="btn sm" data-gen>↻ Regenerate</button><button type="button" class="link-btn" data-seed>Show the 15 seeded roles</button></div>`;
+    }
+    return `<div class="ai-banner is-off">⚙ <span>These are <b>15 seeded example roles</b>${genErr ? ` — AI generation unavailable: ${esc(genErr)}` : ''}.</span><span class="spacer"></span><button type="button" class="btn sm" data-gen>✦ Generate my map with AI</button></div>`;
+  }
+  async function generate() {
+    if (!LIVE || genBusy) return;
+    const caps = AI.confirmedCaps(P.state);
+    if (caps.length < 3) { genErr = 'confirm at least 3 capabilities in Reflection first'; banner(); return; }
+    genBusy = true; genErr = '';
+    banner();
+    const it = P.state.intent || {};
+    const cur = it.curiousRole && P.roleById(it.curiousRole);
+    const body = {
+      capabilities: caps.map((c) => ({ label: c.label, capId: c.capId || null })),
+      intent: { context: it.context, clarity: it.clarity, urgency: it.urgency, currentRole: it.currentRole, years: it.years, curiousAbout: cur ? cur.title : null, inTheirWords: String(it.story || '').slice(0, 600) },
+      priorities: it.priorities || [], taxonomy: P.taxonomy(), constraints: P.state.constraints,
     };
-    animFrame = requestAnimationFrame(step);
+    const sig = capsSig();
+    const r = await LIVE.attempt('C1', () => LIVE.pipe('map', body), () => null);
+    genBusy = false;
+    if (r.data && r.data.roles && r.data.roles.length) {
+      LIVE.noAI('C5', 'Match Signal = 45% skill overlap + 30% aspiration fit + 25% viability. A transparent formula over AI-derived inputs (C2 coverage, C3 market size) so the user can see and question every part.');
+      P.update((s) => { s.aiMap = { themes: r.data.themes, roles: r.data.roles, coverage: r.data.coverage, threshold: r.data.threshold, sig, at: Date.now() }; P.applyAIMap(s); });
+      renderPills();
+      fit(); render(); persistView();
+      say(`AI generated ${r.data.roles.length} professions across ${r.data.themes.length} themes for your capabilities.`);
+    } else { genErr = r.error || 'no roles returned'; banner(); }
+  }
+  function useSeeded() {
+    P.update((s) => { delete s.aiMap; P.applyAIMap(s); });
+    renderPills();
+    fit(); render(); persistView();
   }
 
-  function zoomAt(z, ax, ay) {
-    z = clamp(z, ZOOM_MIN, ZOOM_MAX);
-    const s = scale();
-    const wx = (ax - F.cx - view.panX) / s;
-    const wy = (ay - F.cy - view.panY) / s;
-    const s2 = F.base * z;
-    return { zoom: z, panX: ax - F.cx - wx * s2, panY: ay - F.cy - wy * s2 };
+  function banner() {
+    const st = P.state;
+    const el2 = document.getElementById('sample-banner');
+    let html = aiBar();
+    const cur = st.intent && st.intent.curiousRole && P.roleById(st.intent.curiousRole);
+    if (st.isSample) html += `<div class="sample-banner"><span class="prov-tag tag-sample">Sample</span> This map is built from Adi’s sample profile. <a href="${P.url('pages/onboarding.html')}">Start your own →</a></div>`;
+    else if (cur && D.professions.includes(cur)) html += `<div class="sample-banner">You mentioned <b>${esc(cur.title)}</b> in onboarding. <button type="button" class="link-btn" data-jump="${cur.id}">Show it on the map</button></div>`;
+    el2.innerHTML = html;
+  }
+  document.getElementById('sample-banner').addEventListener('click', (e) => {
+    const j = e.target.closest('[data-jump]');
+    if (j) { search.value = P.roleById(j.dataset.jump).title; goSearch(); }
+    if (e.target.closest('[data-gen]')) generate();
+    if (e.target.closest('[data-seed]')) useSeeded();
+  });
+
+  function render() {
+    layout();
+    document.getElementById('tray-count').textContent = `${P.state.shortlist.length} saved`;
+    if (mode === 'map') draw(); else listView.innerHTML = listHTML();
+    banner();
   }
 
-  const zoomBy = (factor) => animateTo(zoomAt(view.zoom * factor, F.cx, F.cy));
-  const recenter = () => animateTo({ zoom: 1, panX: 0, panY: 0 });
+  P.on(() => { // state changed elsewhere (save, constraints, match display) → refresh without losing view
+    const keepPreview = previewId;
+    render();
+    if (keepPreview && mode === 'map') showPreview(keepPreview);
+  });
 
-  function centreOn(role, done) {
-    const z = Math.max(view.zoom, 1);
-    const s = F.base * z;
-    animateTo({ zoom: z, panX: -role.x * s, panY: -role.y * s }, done);
+  window.addEventListener('resize', () => { if (mode === 'map') applyView(); });
+
+  // initial view: restore, or fit; ?focus=role recentres on that role (return from Report)
+  const saved = P.state.map;
+  if (saved && saved.w === stage.clientWidth && saved.h === stage.clientHeight) view = { x: saved.x, y: saved.y, k: saved.k }; else fit();
+  render();
+  // Arriving from Reflection (?generate=1): build the personal map with AI unless one is already current.
+  if (P.params.get('generate') && LIVE && LIVE.mode !== 'offline' && !(P.state.aiMap && P.state.aiMap.sig === capsSig())) {
+    history.replaceState(null, '', location.pathname);
+    generate();
   }
-
-  function ensureInView(role) {
-    const p = toScreen(role.x, role.y);
-    const pad = role.r * scale() + 24;
-    if (p.x < pad || p.x > F.w - pad || p.y < F.top + pad / 2 || p.y > F.h - F.bottom) centreOn(role);
+  const focus = P.params.get('focus');
+  if (focus && D.professions.some((p) => p.id === focus)) {
+    revealed.add(focus); pulseId = focus; draw();
+    const n = nodes.find((x) => x.p.id === focus);
+    panTo(n, () => showPreview(focus));
+    say(`Back from ${n.p.title}.`);
+    setTimeout(() => { pulseId = null; draw(); }, 2600);
   }
-
-  // ---------- Interaction ----------
-
-  let drag = null;
-  let suppressClick = false;
-  let lastPointerType = 'mouse';
-
-  function bindCanvas() {
-    const c = els.canvas;
-
-    c.addEventListener('pointerdown', (e) => {
-      lastPointerType = e.pointerType;
-      if (e.button !== 0) return;
-      cancelAnimationFrame(animFrame);
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, panX: view.panX, panY: view.panY, moved: false };
-    });
-
-    c.addEventListener('pointermove', (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      const dx = e.clientX - drag.x;
-      const dy = e.clientY - drag.y;
-      if (!drag.moved && Math.hypot(dx, dy) > 5) {
-        drag.moved = true;
-        c.setPointerCapture(e.pointerId);
-        c.classList.add('is-dragging');
-        hidePreview();
-      }
-      if (drag.moved) {
-        view.panX = drag.panX + dx;
-        view.panY = drag.panY + dy;
-        applyTransform();
-      }
-    });
-
-    const endDrag = (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
-      if (drag.moved) {
-        suppressClick = true;
-        setTimeout(() => (suppressClick = false), 0);
-      }
-      drag = null;
-      c.classList.remove('is-dragging');
-    };
-    c.addEventListener('pointerup', endDrag);
-    c.addEventListener('pointercancel', endDrag);
-
-    c.addEventListener('click', (e) => {
-      if (!e.target.closest('.bubble, .origin')) hidePreview();
-    });
-
-    c.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      cancelAnimationFrame(animFrame);
-      const rect = c.getBoundingClientRect();
-      Object.assign(view, zoomAt(view.zoom * Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top));
-      applyTransform();
-    }, { passive: false });
-
-    c.addEventListener('keydown', (e) => {
-      const PAN = 80;
-      const moves = { ArrowLeft: [PAN, 0], ArrowRight: [-PAN, 0], ArrowUp: [0, PAN], ArrowDown: [0, -PAN] };
-      if (moves[e.key]) {
-        animateTo({ zoom: view.zoom, panX: view.panX + moves[e.key][0], panY: view.panY + moves[e.key][1] });
-      } else if (e.key === '+' || e.key === '=') {
-        zoomBy(ZOOM_STEP);
-      } else if (e.key === '-' || e.key === '_') {
-        zoomBy(1 / ZOOM_STEP);
-      } else if (e.key === '0') {
-        recenter();
-      } else {
-        return;
-      }
-      e.preventDefault();
-    });
-
-    document.querySelector('[data-zoom="in"]').addEventListener('click', () => zoomBy(ZOOM_STEP));
-    document.querySelector('[data-zoom="out"]').addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
-    document.querySelector('[data-recenter]').addEventListener('click', recenter);
-  }
-
-  function isKeyboardFocus(el) {
-    try {
-      return el.matches(':focus-visible');
-    } catch (err) {
-      return false;
-    }
-  }
-
-  function bindBubble(role) {
-    const g = role.el;
-    g.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'mouse' && !(drag && drag.moved)) showPreview(role.id);
-    });
-    g.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse' && document.activeElement !== g) hidePreview(role.id);
-    });
-    g.addEventListener('focus', () => {
-      showPreview(role.id);
-      if (isKeyboardFocus(g)) ensureInView(role);
-    });
-    g.addEventListener('blur', () => hidePreview(role.id));
-    g.addEventListener('click', () => {
-      if (suppressClick) return;
-      // Touch has no hover: first tap previews, second tap opens.
-      if (lastPointerType === 'touch' && ui.touchArmedId !== role.id) {
-        ui.touchArmedId = role.id;
-        showPreview(role.id);
-        return;
-      }
-      P.openRole(role.id);
-    });
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        P.openRole(role.id);
-      }
-    });
-  }
-
-  function bindOrigin() {
-    const g = origin.el;
-    const open = () => P.openDrawer('profile', g);
-    g.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'mouse' && !(drag && drag.moved)) showPreview('origin');
-    });
-    g.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'mouse' && document.activeElement !== g) hidePreview('origin');
-    });
-    g.addEventListener('focus', () => showPreview('origin'));
-    g.addEventListener('blur', () => hidePreview('origin'));
-    g.addEventListener('click', () => {
-      if (!suppressClick) open();
-    });
-    g.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') {
-        e.preventDefault();
-        open();
-      }
-    });
-  }
-
-  // ---------- Filter, search, view mode ----------
-
-  function announce(msg) {
-    els.announcer.textContent = msg;
-  }
-
-  function setFilter(id, quiet) {
-    ui.filter = id;
-    document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === id)));
-    refreshVisibility();
-    renderList();
-    if (!quiet) announce(id === 'all' ? 'Showing all themes.' : `Showing ${themeLabel[id]} roles. Others are dimmed.`);
-  }
-
-  function findRole(q) {
-    const t = (r) => r.title.toLowerCase();
-    return (
-      roles.find((r) => t(r).startsWith(q)) ||
-      roles.find((r) => t(r).split(/\s+/).some((w) => w.startsWith(q))) ||
-      roles.find((r) => t(r).includes(q))
-    );
-  }
-
-  function clearHighlight() {
-    if (!ui.highlightId) return;
-    roleById[ui.highlightId].el.classList.remove('is-highlight');
-    ui.highlightId = null;
-  }
-
-  function highlight(role) {
-    clearHighlight();
-    ui.highlightId = role.id;
-    void role.el.getBoundingClientRect(); // restart the pulse animation
-    role.el.classList.add('is-highlight');
-  }
-
-  function runSearch() {
-    ui.query = els.search.value.trim();
-    const q = ui.query.toLowerCase();
-    clearHighlight();
-
-    if (!q) {
-      els.searchStatus.textContent = '';
-      ui.forceRevealId = null;
-      refreshVisibility();
-      renderList();
-      return null;
-    }
-
-    if (ui.mode === 'list') {
-      renderList();
-      const n = listRoles().length;
-      els.searchStatus.textContent = n
-        ? `${n} role${n > 1 ? 's' : ''} match “${ui.query}”`
-        : `No role matches “${ui.query}” yet — try a broader word.`;
-      return null;
-    }
-
-    if (q.length < 2) return null;
-    const role = findRole(q);
-    if (!role) {
-      els.searchStatus.textContent = `No role matches “${ui.query}” yet — try a broader word or the List View.`;
-      return null;
-    }
-    if (!matchesFilter(role)) setFilter('all', true);
-    ui.forceRevealId = role.deep ? role.id : null;
-    refreshVisibility();
-    highlight(role);
-    centreOn(role, () => showPreview(role.id));
-    els.searchStatus.textContent = `Showing ${role.title} · Ring ${role.ring}, ${DATA.rings[role.ring].name}`;
-    return role;
-  }
-
-  function setMode(mode) {
-    ui.mode = mode;
-    els.mapView.hidden = mode !== 'map';
-    els.listView.hidden = mode !== 'list';
-    document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === mode)));
-    if (mode === 'map') {
-      measureFrame();
-      applyTransform();
-    } else {
-      hidePreview();
-      renderList();
-    }
-    if (ui.query) runSearch();
-  }
-
-  function bindControls() {
-    document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => setFilter(b.dataset.filter)));
-
-    document.querySelectorAll('[data-view]').forEach((b) =>
-      b.addEventListener('click', () => {
-        if (b.dataset.view === ui.mode) return;
-        P.update((s) => (s.ui.bubbleView = b.dataset.view));
-        setMode(b.dataset.view);
-      })
-    );
-
-    document.querySelectorAll('[data-sort]').forEach((b) =>
-      b.addEventListener('click', () => {
-        ui.sort = b.dataset.sort;
-        document.querySelectorAll('[data-sort]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-        renderList();
-      })
-    );
-
-    els.suggestions.innerHTML = roles
-      .slice()
-      .sort((a, b) => a.title.localeCompare(b.title))
-      .map((r) => `<option value="${esc(r.title)}"></option>`)
-      .join('');
-
-    let timer = 0;
-    els.search.addEventListener('input', () => {
-      clearTimeout(timer);
-      timer = setTimeout(runSearch, 220);
-    });
-    els.search.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      e.preventDefault();
-      clearTimeout(timer);
-      const role = runSearch();
-      if (role) role.el.focus({ preventScroll: true });
-    });
-  }
-
-  // ---------- List View ----------
-
-  const SORTS = {
-    match: (a, b) => b.match - a.match,
-    market: (a, b) => b.market - a.market || b.match - a.match,
-    skills: (a, b) => a.newSkills - b.newSkills || b.match - a.match,
-    name: (a, b) => a.title.localeCompare(b.title),
-  };
-
-  function listRoles() {
-    const q = ui.query.toLowerCase();
-    return roles.filter((r) => matchesFilter(r) && (!q || r.title.toLowerCase().includes(q)));
-  }
-
-  function sizeDots(n) {
-    let out = '';
-    for (let i = 1; i <= 5; i++) out += `<i class="${i <= n ? 'on' : ''}"></i>`;
-    return `<span class="size-dots" aria-hidden="true">${out}</span>`;
-  }
-
-  function rowHTML(r) {
-    const m = P.formatMatch(r.match);
-    const saved = P.isSaved(r.id);
-    const visited = P.isVisited(r.id);
-    return `<tr>` +
-      `<th scope="row"><span class="role-name">${esc(r.title)}</span>` +
-      `<span class="role-meta">${esc(themeLabel[r.theme])}${visited ? ' · <span class="visited-mark">✓ Visited</span>' : ''}</span></th>` +
-      `<td data-label="Match Signal"><span class="chip prov-ai">${m.text}</span></td>` +
-      `<td data-label="Market size">${sizeDots(r.market)}${DATA.marketLabels[r.market]}</td>` +
-      `<td data-label="New skills">${r.newSkills} <span class="muted">· ~${r.reusePct}% reused</span></td>` +
-      `<td data-label="Trade-off" class="tradeoff">${esc(r.tradeOff)}</td>` +
-      `<td class="row-actions">` +
-      `<button type="button" class="btn-ghost sm" data-save="${r.id}" aria-pressed="${saved}">` +
-      `${saved ? '★ Saved' : '☆ Save'}<span class="visually-hidden"> ${esc(r.title)}</span></button>` +
-      `<a class="btn-ghost sm" href="${P.url(`pages/market-report.html?role=${r.id}`)}" data-open-role="${r.id}">` +
-      `Open report →<span class="visually-hidden"> for ${esc(r.title)}</span></a>` +
-      `</td></tr>`;
-  }
-
-  function renderList() {
-    if (ui.mode !== 'list') return;
-    const list = listRoles().sort(SORTS[ui.sort]);
-    els.listGroups.innerHTML = [1, 2, 3].map((n) => {
-      const ring = DATA.rings[n];
-      const rows = list.filter((r) => r.ring === n);
-      const body = rows.length
-        ? `<table class="role-table"><thead><tr>` +
-          `<th scope="col">Role</th>` +
-          `<th scope="col">Match Signal<span class="th-note">AI estimate</span></th>` +
-          `<th scope="col">Market size<span class="th-note">Illustrative</span></th>` +
-          `<th scope="col">New skills</th>` +
-          `<th scope="col">Trade-off to weigh</th>` +
-          `<th scope="col"><span class="visually-hidden">Actions</span></th>` +
-          `</tr></thead><tbody>${rows.map(rowHTML).join('')}</tbody></table>`
-        : `<p class="ring-empty">No ${ring.name.toLowerCase()} roles match the current filter or search.</p>`;
-      return `<section class="ring-group" aria-labelledby="ring-h-${n}">` +
-        `<header class="ring-group-head"><h2 id="ring-h-${n}"><span class="ring-num" aria-hidden="true">${n}</span>` +
-        `Ring ${n} · ${ring.name}</h2><p>${ring.blurb}</p></header>${body}</section>`;
-    }).join('');
-  }
-
-  // ---------- Init ----------
-
-  function init() {
-    $('#map-source').innerHTML = P.citeChip();
-    $('#list-source').innerHTML = P.citeChip();
-
-    buildMap();
-    bindCanvas();
-    bindControls();
-    refreshMarks();
-
-    P.on(() => {
-      refreshMarks();
-      renderList();
-    });
-
-    if ('ResizeObserver' in window) {
-      new ResizeObserver(() => {
-        if (ui.mode !== 'map' || !els.canvas.clientWidth) return;
-        measureFrame();
-        applyTransform();
-      }).observe(els.canvas);
-    } else {
-      window.addEventListener('resize', () => {
-        if (ui.mode !== 'map') return;
-        measureFrame();
-        applyTransform();
-      });
-    }
-
-    setMode(P.state.ui.bubbleView === 'list' ? 'list' : 'map');
-
-    // Returning from a report (index.html?focus=<role>) re-centres on that role.
-    const focusId = new URLSearchParams(window.location.search).get('focus');
-    if (focusId && roleById[focusId] && ui.mode === 'map') {
-      const role = roleById[focusId];
-      ui.forceRevealId = role.deep ? role.id : null;
-      highlight(role);
-      centreOn(role);
-    }
-  }
-
-  init();
 })();

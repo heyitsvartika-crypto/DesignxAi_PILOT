@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pivot",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/ai-proxy.js",
+        "5173"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "pivot-nokeys",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/ai-proxy.js",
+        "5174",
+        "--no-keys"
+      ],
+      "port": 5174
+    }
+  ]
+}
