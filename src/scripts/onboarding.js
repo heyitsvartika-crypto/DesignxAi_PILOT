@@ -178,7 +178,7 @@
       `<dt>Time</dt><dd>${esc(LABEL('hours', cons.hours))}</dd><dt>Route</dt><dd>${esc(LABEL('budget', cons.budget))}</dd><dt>Market</dt><dd>${esc(LABEL('geo', cons.geo))}</dd>` +
       `<dt>Income floor</dt><dd>${cons.incomeFloor ? '•••• (private)' : '<span class="not-shared">not shared</span>'}</dd></dl>` +
       (pendingN ? `<p class="note" style="margin-top:12px">${pendingN} AI suggestion${pendingN > 1 ? 's' : ''} waiting for your review.</p>` : '') +
-      `<p class="wire-label" style="margin-top:12px">Dry-run timer · target &lt; 90 s · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</p></div>`;
+      `<p class="wire-label test-only" style="margin-top:12px">Dry-run timer · target &lt; 90 s · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}</p></div>`;
   }
 
   function render() {

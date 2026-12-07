@@ -247,7 +247,7 @@ def('E1', {
     return d;
   },
 });
-def('E2', { name: 'Field moodboard photos', stage: '05A Simulation', technique: 'Photo search (Pexels) with AI-written queries', level: 2, kind: 'data' });
+def('E2', { name: 'Scene images', stage: '05A Simulation', technique: 'Image generation (Pollinations · FLUX, free, no key) from AI-written scene descriptions', level: 2, kind: 'image' });
 def('E3', {
   name: 'Role reality: deliverables + tone', stage: '05A Simulation', technique: 'LLM grounded in report sources', level: 2, kind: 'llm', temperature: 0.4,
   schema: S.obj({

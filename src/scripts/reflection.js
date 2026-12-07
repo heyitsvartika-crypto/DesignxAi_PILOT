@@ -92,7 +92,7 @@
 
   function render() {
     const n = caps().filter(isConfirmed).length;
-    app.innerHTML = `<div class="stage-head"><span class="stage-num">02</span><div><p class="wire-label">Guided reflection · mechanism in test (OQ-02)</p><h1>Look past your job titles</h1><p>Tell a few short work stories. The AI suggests capabilities it hears in them, quoting your words — you decide what’s true.</p></div></div>` +
+    app.innerHTML = `<div class="stage-head"><span class="stage-num">02</span><div><p class="wire-label">Guided reflection<span class="test-only"> · mechanism in test (OQ-02)</span></p><h1>Look past your job titles</h1><p>Tell a few short work stories. The AI suggests capabilities it hears in them, quoting your words — you decide what’s true.</p></div></div>` +
       (P.state.isSample ? `<p class="note">You’re seeing Adi’s sample story and capabilities. <button type="button" class="btn sm" data-fresh>Start with my own stories</button></p>` : '') +
       `<div class="rf-wrap"><div id="stories">${storiesHTML()}</div><div id="caps">${capsHTML()}</div></div>` +
       `<div class="ob-foot"><a class="btn" href="${P.url('pages/onboarding.html')}">← Back to Onboarding</a><span class="spacer"></span>` +

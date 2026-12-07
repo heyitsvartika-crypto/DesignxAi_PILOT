@@ -235,19 +235,29 @@ async function simulation(body, ctx) {
   const T = tracker();
   const role = body.role;
   const reality = await T.llm('E3', { role: { title: role.title, upside: role.upside, tradeOff: role.tradeOff }, sources: (body.sources || []).slice(0, 8) }, ctx);
-  const photos = await Promise.all(reality.photoQueries.map((q) => settle(T.svc({ useCase: 'E2', name: U.E2.name, stage: U.E2.stage, kind: 'data', provider: 'Pexels', request: q, fn: () => svc.pexels(q) }, ctx))));
-  const mood = [];
-  photos.forEach((p, i) => { if (p.ok && p.v[0]) mood.push(Object.assign({ query: reality.photoQueries[i] }, p.v[0])); });
-
   let videos = [];
-  const yt = await settle(T.svc({ useCase: 'E1', name: `${U.E1.name} · search`, stage: U.E1.stage, kind: 'data', provider: 'YouTube Data API', request: reality.videoQuery, fn: () => svc.youtube(reality.videoQuery) }, ctx));
+  const ytP = settle(T.svc({ useCase: 'E1', name: `${U.E1.name} · search`, stage: U.E1.stage, kind: 'data', provider: 'YouTube Data API', request: reality.videoQuery, fn: () => svc.youtube(reality.videoQuery) }, ctx));
+  const yt = await ytP;
   if (yt.ok && yt.v.length) {
     const cur = await settle(T.llm('E1', { role: role.title, videos: yt.v.map((v) => ({ videoId: v.videoId, title: v.title, description: v.description, channel: v.channel })) }, ctx));
     const byId = {}; yt.v.forEach((v) => { byId[v.videoId] = v; });
     if (cur.ok) videos = cur.v.picks.map((p) => Object.assign({}, byId[p.videoId], p));
     else videos = yt.v.slice(0, 3).map((v) => Object.assign({ angle: 'ordinary day', why: 'Top search result (curation unavailable)', paraphrase: [] }, v));
   }
-  return { data: { reality, mood, videos }, calls: T.calls };
+  // E2 images are generated afterwards, one request each (pipeline "image"), so the board appears without waiting.
+  return { data: { reality, videos, videoQuery: reality.videoQuery, scenes: reality.photoQueries.map(scenePrompt) }, calls: T.calls };
+}
+
+// ---------- Stage 05A: one generated scene image (E2) ----------
+const scenePrompt = (q) => `Candid documentary photograph, ${q}, India, realistic workplace, natural light, no text, no logos`;
+async function image(body, ctx) {
+  const T = tracker();
+  const prompt = String(body.prompt || '').slice(0, 400);
+  if (!prompt) throw new Error('no prompt');
+  const v = svc.keyStatus().pexels && body.query
+    ? Object.assign({ prompt }, (await T.svc({ useCase: 'E2', name: U.E2.name, stage: U.E2.stage, kind: 'data', provider: 'Pexels', request: body.query, fn: () => svc.pexels(body.query) }, ctx))[0])
+    : await T.svc({ useCase: 'E2', name: U.E2.name, stage: U.E2.stage, kind: 'image', provider: 'Pollinations', request: prompt, fn: () => svc.imagine(prompt) }, ctx);
+  return { data: v, calls: T.calls };
 }
 
 // ---------- Stage 05B: free resources for a step (F4) ----------
@@ -258,4 +268,4 @@ async function resources(body, ctx) {
   return { data: res.slice(0, 3), calls: T.calls };
 }
 
-module.exports = { reflection, mapLabel, map, report, chat, simulation, resources, cos };
+module.exports = { reflection, mapLabel, map, report, chat, simulation, image, resources, cos };

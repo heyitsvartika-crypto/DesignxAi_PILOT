@@ -7,6 +7,9 @@
  *   User-confirmed→ solid teal border + "✓ Confirmed by you" tag
  *   Source-backed → ⓘ citation chip (click to expand source/date/geography)
  */
+
+/* [hidden] must always win: drawers, popovers and previews set display:flex/grid, which otherwise overrides it (close buttons looked dead) */
+[hidden] { display: none !important; }
 :root {
   --bg: #f4f4f4;
   --paper: #ffffff;

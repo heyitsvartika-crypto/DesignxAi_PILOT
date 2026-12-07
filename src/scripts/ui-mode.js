@@ -20,7 +20,7 @@
   if (mode === 'hifi') {
     const pre = document.createElement('link'); pre.rel = 'preconnect'; pre.href = 'https://fonts.gstatic.com'; pre.crossOrigin = '';
     const fonts = document.createElement('link'); fonts.rel = 'stylesheet';
-    fonts.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Urbanist:wght@500;600;700;800&display=swap';
+    fonts.href = 'https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap';
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = `${base}styles/hifi.css`;
     document.head.append(pre, fonts, css);
   }

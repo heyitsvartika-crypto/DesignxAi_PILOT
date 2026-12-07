@@ -25,7 +25,7 @@ To rehearse exactly what a teammate without keys will see, run `node server/ai-p
 | 5 | Bubble map | Generates on its own: 13 roles, sized by live Adzuna listings | C1 roles, C3 job counts, C2 coverage, C4 positioning, D7 similar roles |
 | 6 | Market report | Open **Urban Planner** (from the map, or the "You mentioned…" card) | D1 Adzuna, D2 Tavily, D3 cited report |
 | 7 | Report chat | Click the suggested question starting **"How heavily do Indian municipal bodies…"**. Then type `Should I become an urban planner?` → Enter | D5 cited answer; D5 "Not a verdict" |
-| 8 | Simulation | **Visualise this industry →**. In the gut-check, pick the **first option** for all 3 questions | E3/E4 board, E1 YouTube clips, E5 questions, E6 feedback |
+| 8 | Simulation | **Try a day in this role →**. In the gut-check, pick the **first option** for all 3 questions | E3/E4 board, E1 YouTube clips, E5 questions, E6 feedback |
 | 9 | Roadmap | Open Roadmap. Wait for the draft. Then **🔒 Lock** step 1 → switch Time to **Part-time · 15** (re-draft; the lock stays) → **✦ New idea** on step 2 → **free resources** on step 1 → **Export draft for a mentor →** | F1 draft, F2 re-draft, F3, F4 Tavily, F5 mentor brief |
 | 10 | AI map page | Show the cards: every stage reads "replayed". Open the AI Inspector to show prompts, outputs and guardrails | – |
 

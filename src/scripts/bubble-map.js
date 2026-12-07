@@ -36,12 +36,13 @@
   // ---------- layout (recomputed from the user's capabilities every render) ----------
   function layout() {
     const st = P.state;
+    AI.assignRings(D.professions, st); // rings relative to this map, so all three fill
     const sorted = D.professions.slice().sort((a, b) => a.angle - b.angle);
     nodes = sorted.map((p, i) => {
       const sc = AI.scoreRole(p, st);
       const [lo, hi] = BANDS[sc.ring];
       const range = sc.ring === 1 ? [4, 8] : sc.ring === 2 ? [8, 11.5] : [11.5, 18];
-      const f = Math.min(1, Math.max(0, (sc.distance - range[0]) / (range[1] - range[0])));
+      const f = sc.ringF != null ? sc.ringF : Math.min(1, Math.max(0, (sc.distance - range[0]) / (range[1] - range[0])));
       const angle = (i * 360) / sorted.length - 78; // offset keeps the top clear for ring labels
       return { p, sc, angle, base: angle, r: lo + f * (hi - lo), size: 12 + p.market * 5, band: [lo, hi] };
     });
@@ -93,10 +94,19 @@
   function draw() {
     world.innerHTML = '';
     const caps = AI.confirmedCaps(P.state);
-    BOUNDS.forEach((r, i) => {
+    // rings as shaded bands (outer first) with a solid edge, so the three distances read at a glance
+    BOUNDS.slice().reverse().forEach((r, j) => {
+      const i = BOUNDS.length - 1 - j;
+      el('circle', { cx: 0, cy: 0, r, class: `ring-band ring-band-${i + 1}` }, world);
       el('circle', { cx: 0, cy: 0, r, class: 'ring-line' }, world);
-      const t = el('text', { x: 0, y: -r - 6, class: 'ring-label', 'text-anchor': 'middle' }, world);
-      t.textContent = `${i + 1} · ${D.rings[i + 1].name}`;
+    });
+    BOUNDS.forEach((r, i) => {
+      const label = `${i + 1} · ${D.rings[i + 1].name}`;
+      const w = label.length * 6.6 + 22;
+      const g = el('g', { class: 'ring-tag', transform: `translate(0,${-r})` }, world);
+      el('rect', { x: -w / 2, y: -11, width: w, height: 22, rx: 11 }, g);
+      const t = el('text', { x: 0, y: 4, class: 'ring-label', 'text-anchor': 'middle' }, g);
+      t.textContent = label;
     });
     el('line', { id: 'link', class: 'link-line', x1: 0, y1: 0, x2: 0, y2: 0, visibility: 'hidden' }, world);
     const o = el('g', { class: 'origin-node', tabindex: 0, role: 'button', 'aria-label': `Your ${caps.length} confirmed capabilities. Opens profile.` }, world);
@@ -109,7 +119,8 @@
     nodes.forEach((n) => {
       if (!visible(n)) { hiddenDeep++; return; }
       const dim = theme !== 'all' && n.p.theme !== theme;
-      const g = el('g', { class: `bubble${dim ? ' is-dim' : ''}${pulseId === n.p.id ? ' is-pulse' : ''}`, transform: `translate(${n.x},${n.y})`, tabindex: dim ? -1 : 0, role: 'link',
+      const ti = Math.max(0, D.themes.filter((x) => x.id !== 'all').findIndex((x) => x.id === n.p.theme)) % 3;
+      const g = el('g', { class: `bubble t-${ti}${dim ? ' is-dim' : ''}${pulseId === n.p.id ? ' is-pulse' : ''}`, transform: `translate(${n.x},${n.y})`, tabindex: dim ? -1 : 0, role: 'link',
         'data-id': n.p.id, 'aria-label': `${n.p.title}. Ring ${n.sc.ring} ${D.rings[n.sc.ring].name}. ${n.sc.newSkills} new skills. Market ${D.marketLabels[n.p.market]}. Match Signal ${n.sc.match.overall} AI estimate.` }, world);
       el('circle', { class: 'halo', r: n.size + 8, fill: 'none' }, g);
       el('circle', { class: 'b', r: n.size }, g);
@@ -129,8 +140,8 @@
 
   function fit() {
     const w = stage.clientWidth; const h = stage.clientHeight;
-    const k = Math.max(0.4, Math.min(1.4, Math.min(w, h) / 2 / 380));
-    view = { x: w / 2, y: h / 2 + 10, k };
+    const k = Math.max(0.4, Math.min(1.4, Math.min(w / 2 / 520, (h - 70) / 2 / 510))); // whole outer ring + labels in view, above the bottom toolbar
+    view = { x: w / 2, y: (h - 60) / 2 + 6, k };
   }
 
   function setZoom(k, cx, cy) {
@@ -175,7 +186,7 @@
       `<dt>Market size</dt><dd>${D.marketLabels[n.p.market]}${n.p.marketSource === 'adzuna' ? ` · ${Number(n.p.marketCount).toLocaleString('en-IN')} live listings` : ''} ${P.citeChip(marketCite(n.p))}</dd>` +
       `<dt>New skills</dt><dd>${sc.newSkills} (${sc.reusePct}% of what you bring reused)</dd>` +
       `<dt>Trade-off</dt><dd>${esc(n.p.tradeOff)}</dd>` +
-      `<dt>Connected via</dt><dd>${n.p.connectedText ? `${esc(n.p.connectedText)} <small>(C4)</small>` : `${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small>`}</dd></dl>` +
+      `<dt>Connected via</dt><dd>${n.p.connectedText ? `${esc(n.p.connectedText)}` : `${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small>`}</dd></dl>` +
       (sc.energyNotes.length ? `<p class="note">Relies on ${esc(sc.energyNotes.join(', '))}, which you said you want less of.</p>` : '') +
       `<div class="row"><button type="button" class="btn sm" data-open-role="${n.p.id}">Open market report →</button><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button></div>` +
       `<p class="foot">Size = market size, not personal fit · ${n.p.ai ? `role & text by AI · size ${n.p.marketSource === 'adzuna' ? 'from live job data' : 'is an AI estimate'}` : 'all figures illustrative'}</p>`;
@@ -299,7 +310,7 @@
   const pills = document.getElementById('theme-pills');
   function renderPills() {
     if (!D.themes.some((t) => t.id === theme)) theme = 'all';
-    pills.innerHTML = D.themes.map((t) => `<button type="button" class="pill" data-theme="${t.id}" aria-pressed="${t.id === theme}">${esc(t.label)}</button>`).join('');
+    pills.innerHTML = D.themes.map((t) => `<button type="button" class="pill" data-theme="${t.id}" aria-pressed="${t.id === theme}">${t.id === 'all' ? '' : `<i class="tdot t-${D.themes.filter((x) => x.id !== 'all').findIndex((x) => x.id === t.id) % 3}" aria-hidden="true"></i>`}${esc(t.label)}</button>`).join('');
     document.getElementById('role-list').innerHTML = D.professions.map((p) => `<option value="${esc(p.title)}">`).join('');
   }
   renderPills();

@@ -18,7 +18,7 @@ const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascrip
 
 // LLM use cases that are a single prompt → JSON call (composites live in pipelines.js).
 const DIRECT = ['A1', 'A2', 'B2', 'C4', 'E5', 'E6', 'F1', 'F3', 'F5'];
-const PIPES = { reflection: pipes.reflection, 'map-label': pipes.mapLabel, map: pipes.map, report: pipes.report, chat: pipes.chat, simulation: pipes.simulation, resources: pipes.resources };
+const PIPES = { reflection: pipes.reflection, 'map-label': pipes.mapLabel, map: pipes.map, report: pipes.report, chat: pipes.chat, simulation: pipes.simulation, image: pipes.image, resources: pipes.resources };
 
 function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });

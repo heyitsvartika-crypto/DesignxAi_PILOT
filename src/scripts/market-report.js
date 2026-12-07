@@ -16,7 +16,8 @@
   let rep = overlay(AI.buildReport(roleId, P.state));
   let chartMode = 'demand';
   let chartTable = false;
-  let chatMin = window.innerWidth < 1280; // OQ-10: collapsed on laptops, docked on wide screens
+  // OQ-10: collapsed on laptops, docked on wide screens. Hi-fi starts collapsed everywhere (UX audit #12: the open chat made the report read as three columns).
+  let chatMin = (window.PIVOT_UI && window.PIVOT_UI.mode === 'hifi') || window.innerWidth < 1280;
   let ctx = {};
   const thread = (P.state.chats && P.state.chats[roleId]) || [];
 
@@ -232,7 +233,7 @@
     if (chatMin) return `<button type="button" class="chat-min-btn" data-chat-toggle>▸ Ask AI about this role</button>`;
     const quick = ctx.followups && ctx.followups.length ? ctx.followups : live && live.synthesis.questions.length ? live.synthesis.questions.slice(0, 4) : AI.quickAsks(roleId, P.state);
     return `<div class="chat"><div class="chat-head"><div class="row"><b>Ask anything about ${esc(rep.role.title)}</b><span class="spacer"></span><button type="button" class="btn sm" data-chat-toggle>Minimise</button></div>` +
-      `<small class="muted">AI research partner · cites sources · won’t decide for you${live ? ' · suggested questions by AI (D6)' : ''}</small></div>` +
+      `<small class="muted">AI research partner · cites sources · won’t decide for you${live ? ' · suggested questions by AI' : ''}</small></div>` +
       `<div class="chat-thread" id="thread" aria-live="polite">${[welcome()].concat(thread).map(msgHTML).join('')}</div>` +
       `<div class="chat-quick">${quick.map((q) => `<button type="button" class="pill" data-ask="${esc(q)}">${esc(q)}</button>`).join('')}</div>` +
       `<form class="chat-form" id="chat-form"><input type="text" id="chat-in" placeholder="e.g. How does pay compare to ESG Analyst?" autocomplete="off"><button type="submit" class="btn sm">Ask</button></form></div>`;
@@ -244,7 +245,7 @@
       `<div><h1>${esc(rep.role.title)}</h1><small class="muted">${esc(D.themes.find((t) => t.id === rep.role.theme).label)} · Ring ${s.ring} ${D.rings[s.ring].name}</small></div>` +
       `<button type="button" class="btn sm" data-save="${roleId}">${P.isSaved(roleId) ? '★ Saved' : '☆ Save'}</button>` +
       `<span id="ms-slot">${P.matchSignal(s.match)}</span><span class="spacer"></span>` +
-      `<a class="btn-hero" href="${P.url(`pages/simulation.html?role=${roleId}`)}">Visualise this industry →</a>`;
+      `<a class="btn-hero" href="${P.url(`pages/simulation.html?role=${roleId}`)}">Try a day in this role →</a>`;
   }
 
   function render() {

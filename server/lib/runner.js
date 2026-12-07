@@ -95,6 +95,8 @@ async function runService(opts, ctx) {
 }
 
 function summarise(data) {
+  // generated images are inline data: URLs — keep the call log and AI Inspector readable
+  if (data && typeof data.src === 'string' && data.src.startsWith('data:')) return Object.assign({}, data, { src: `[${data.src.slice(5, data.src.indexOf(';'))} image · ${Math.round((data.src.length * 3) / 4 / 1024)} KB, inline]` });
   if (Array.isArray(data)) return data.slice(0, 6);
   return data;
 }

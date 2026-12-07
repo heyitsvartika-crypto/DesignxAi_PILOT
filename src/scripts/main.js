@@ -92,10 +92,11 @@
 
   function applyAIMap(st) {
     const m = st && st.aiMap;
-    if (!m || !m.roles || !m.roles.length) { D.professions = D.seedProfessions; D.themes = D.seedThemes; return false; }
+    if (!m || !m.roles || !m.roles.length) { D.professions = D.seedProfessions; D.themes = D.seedThemes; AI.assignRings(D.professions, st || {}); return false; }
     D.professions = m.roles.map(normaliseRole);
     D.themes = [{ id: 'all', label: 'All' }].concat(m.themes || []);
     (m.themes || []).forEach((t) => { if (!D.themeContext[t.id]) D.themeContext[t.id] = GENERIC_CONTEXT; });
+    AI.assignRings(D.professions, st);
     return true;
   }
   applyAIMap(state);
@@ -408,6 +409,8 @@
       return;
     }
     if (t.closest('[data-drawer-close]')) { closeDrawer(); return; }
+    // click anywhere outside an open drawer closes it (the drawer is non-modal, so this never blocks the page)
+    if (drawer && !drawer.hidden && !t.closest('.drawer') && document.contains(t)) closeDrawer();
     const am = t.closest('[data-aimode]');
     if (am && LIVE) { LIVE.setMode(am.dataset.aimode); return; }
     const af = t.closest('[data-aifilter]');

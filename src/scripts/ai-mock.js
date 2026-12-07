@@ -199,7 +199,8 @@
     const missing = role.needs.filter((c) => !has(c));
     const domainEffort = role.domainSkills.reduce((s, d) => s + Math.max(0.5, EFFORT[d.effort] - (d.partly ? 1 : 0)), 0);
     const distance = missing.length * 1.5 + domainEffort;
-    const ring = distance <= RING_MAX[1] ? 1 : distance <= RING_MAX[2] ? 2 : 3;
+    // assignRings() (below) sets a ring relative to the rest of this map; fixed cut-offs are only the fallback
+    const ring = role._ring || (distance <= RING_MAX[1] ? 1 : distance <= RING_MAX[2] ? 2 : 3);
 
     const skill = Math.round(40 + 45 * (covered.length / role.needs.length) + 15 * (1 - Math.min(domainEffort, 9) / 9));
     const pri = (state.intent && state.intent.priorities && state.intent.priorities.length) ? state.intent.priorities : ['Impact', 'Income'];
@@ -221,7 +222,7 @@
       return ev ? `${ev.by} (≈ ${CAPS[capId]})` : CAPS[capId];
     };
     return {
-      ring, distance,
+      ring, distance, ringF: role._ringF,
       newSkills: missing.length + role.domainSkills.length,
       covered: covered.map((c) => ({ capId: c, label: labelFor(c) })),
       missing: missing.map((c) => ({ capId: c, label: CAPS[c] })),
@@ -741,7 +742,28 @@
     return { role, constraints: c, phases, gaps, score: s };
   }
 
+  // Rings are relative to the map you're looking at. Fixed distance cut-offs put every live AI role in ring 1
+  // (embedding coverage marks most needs as already covered), leaving rings 2–3 empty. So: rank all roles by
+  // new-skills distance and split closest ~30% / middle ~40% / furthest ~30%. Ordering by distance is preserved —
+  // a role never sits in a nearer ring than a role that needs fewer new skills. _ringF = position inside its ring (0–1).
+  function assignRings(roles, state) {
+    roles.forEach((r) => { delete r._ring; delete r._ringF; });
+    const scored = roles.map((r) => ({ r, d: scoreRole(r, state).distance })).sort((a, b) => a.d - b.d);
+    const n = scored.length;
+    if (n < 3) return;
+    const c1 = Math.max(1, Math.round(n * 0.3)); const c2 = Math.max(c1 + 1, Math.round(n * 0.7));
+    // ties at a cut-off stay together, in the nearer ring
+    const ringAt = (i) => (i < c1 ? 1 : i < c2 ? 2 : 3);
+    scored.forEach((x, i) => { x.ring = ringAt(i); if (i > 0 && x.d === scored[i - 1].d) x.ring = scored[i - 1].ring; });
+    [1, 2, 3].forEach((k) => {
+      const g = scored.filter((x) => x.ring === k);
+      const lo = g.length ? g[0].d : 0; const hi = g.length ? g[g.length - 1].d : 0;
+      g.forEach((x, j) => { x.r._ring = k; x.r._ringF = hi > lo ? (x.d - lo) / (hi - lo) : (g.length > 1 ? j / (g.length - 1) : 0.5); });
+    });
+  }
+
   window.PIVOT_AI = {
+    assignRings,
     drafting, extractCapabilities, probes, matchCapability, suggestIntent, startingMode,
     an, scoreRole, band, buildReport, answer, quickAsks, nextQuestion, gutCheck, draftRoadmap, confirmedCaps,
   };

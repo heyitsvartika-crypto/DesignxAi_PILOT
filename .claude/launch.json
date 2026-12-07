@@ -19,6 +19,15 @@
         "--no-keys"
       ],
       "port": 5174
+    },
+    {
+      "name": "pivot-test",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "server/ai-proxy.js",
+        "5175"
+      ],
+      "port": 5175
     }
   ]
 }
