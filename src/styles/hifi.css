@@ -1,0 +1,331 @@
+/*
+ * PIVOT — HI-FI layer (loaded only when ui-mode.js picks "hifi"; main.css stays the lo-fi wireframe).
+ * Restyles the same markup, so every screen and the whole AI layer work unchanged.
+ *
+ * Visual system (concept doc §7, §11 and AGENTS.md):
+ *   Dark studio surface #0b0b0d / #0e0e10 · warm whiteboard #f6f4ef (Simulation only)
+ *   Urbanist (display) + Inter (text) · amber = the one hero action + market orbs
+ *   Provenance is fixed: AI draft = dashed lavender · confirmed = solid teal · sourced = citation chip
+ *   ≥35–40% negative space: generous gaps, few borders, depth from surface steps instead of boxes.
+ */
+
+/* ---------------------------------------------------------------- tokens */
+html[data-ui="hifi"] {
+  --bg: #0b0b0d;
+  --bg-2: #0e0e10;           /* top bar, sticky headers */
+  --paper: #141417;          /* cards */
+  --raised: #1b1b20;         /* hover, popovers */
+  --ink: #f3f1ec;
+  --ink-2: #b8b5ad;
+  --ink-3: #7f7c76;
+  --line: rgba(255, 255, 255, .12);
+  --line-2: rgba(255, 255, 255, .07);
+  --fill: rgba(255, 255, 255, .05);
+  --amber: #f4b545;
+  --amber-2: #ffd28a;
+  --amber-ink: #1a1306;
+  --ai: #b3a6ff;             /* lavender, lifted for dark surfaces (contrast ≥ 4.5:1 on #141417) */
+  --ai-bg: rgba(179, 166, 255, .08);
+  --user: #4fd1bd;           /* teal, lifted for dark surfaces */
+  --user-bg: rgba(79, 209, 189, .09);
+  --warn: #e9b949;
+  --bad: #ff7a6b;
+  --board: #f6f4ef;
+  --r: 12px;
+  --r-sm: 8px;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 12px 32px -12px rgba(0, 0, 0, .6);
+  --display: "Urbanist", system-ui, sans-serif;
+  --text: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: var(--text);
+  color-scheme: dark;
+  background: var(--bg);
+}
+html[data-ui="hifi"] body {
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01";
+}
+html[data-ui="hifi"] h1, html[data-ui="hifi"] h2, html[data-ui="hifi"] h3 { font-family: var(--display); letter-spacing: -.01em; font-weight: 700; }
+html[data-ui="hifi"] h1 { font-size: clamp(28px, 3vw, 40px); line-height: 1.1; }
+html[data-ui="hifi"] h2 { font-size: 22px; }
+html[data-ui="hifi"] h3 { font-size: 16px; }
+html[data-ui="hifi"] h4 { font: 600 11px/1.3 var(--text); letter-spacing: .1em; color: var(--ink-3); }
+html[data-ui="hifi"] a { color: var(--ink); text-underline-offset: 3px; text-decoration-color: var(--line); }
+html[data-ui="hifi"] a:hover { text-decoration-color: var(--ink-2); }
+html[data-ui="hifi"] :focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; border-radius: 4px; }
+html[data-ui="hifi"] ::selection { background: rgba(244, 181, 69, .35); }
+html[data-ui="hifi"] .wire-label { font: 600 11px/1.3 var(--text); letter-spacing: .14em; color: var(--amber); }
+html[data-ui="hifi"] .note { background: var(--fill); border-left: 2px solid var(--ink-3); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--ink-2); }
+html[data-ui="hifi"] .muted, html[data-ui="hifi"] small { color: var(--ink-3); }
+
+/* ---------------------------------------------------------------- controls */
+html[data-ui="hifi"] .btn {
+  border: 1px solid var(--line); background: transparent; color: var(--ink); border-radius: 999px;
+  padding: 9px 16px; font-weight: 500; transition: background .15s, border-color .15s;
+}
+html[data-ui="hifi"] .btn:hover { background: var(--fill); border-color: var(--ink-3); }
+html[data-ui="hifi"] .btn.sm { padding: 5px 12px; font-size: 13px; }
+/* Rule 1 — the single hero action per screen: amber fill, nothing else uses it */
+html[data-ui="hifi"] .btn-hero {
+  background: var(--amber); color: var(--amber-ink); border: 0; border-radius: 999px;
+  padding: 13px 24px; font: 700 15px/1 var(--text); letter-spacing: .01em;
+  box-shadow: 0 8px 24px -8px rgba(244, 181, 69, .55); transition: transform .15s, box-shadow .15s, background .15s;
+}
+html[data-ui="hifi"] .btn-hero:hover { background: var(--amber-2); transform: translateY(-1px); box-shadow: 0 12px 28px -8px rgba(244, 181, 69, .6); }
+html[data-ui="hifi"] .btn-hero[disabled] { background: var(--raised); color: var(--ink-3); box-shadow: none; transform: none; }
+html[data-ui="hifi"] .link-btn { color: var(--ink-2); text-decoration-color: var(--line); }
+html[data-ui="hifi"] .seg { border: 1px solid var(--line); border-radius: 999px; background: var(--paper); padding: 3px; gap: 2px; }
+html[data-ui="hifi"] .seg button { border: 0; background: transparent; color: var(--ink-2); border-radius: 999px; padding: 6px 14px; }
+html[data-ui="hifi"] .seg button[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+html[data-ui="hifi"] .pill { background: transparent; border: 1px solid var(--line); color: var(--ink-2); }
+html[data-ui="hifi"] .pill[aria-pressed="true"] { background: var(--raised); border-color: var(--ink-3); color: var(--ink); }
+html[data-ui="hifi"] textarea, html[data-ui="hifi"] input[type=text], html[data-ui="hifi"] input[type=search],
+html[data-ui="hifi"] input[type=number], html[data-ui="hifi"] select {
+  background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r-sm); color: var(--ink); padding: 10px 12px;
+}
+html[data-ui="hifi"] textarea:focus, html[data-ui="hifi"] input:focus, html[data-ui="hifi"] select:focus { border-color: var(--ink-3); outline: none; box-shadow: 0 0 0 3px rgba(244, 181, 69, .18); }
+html[data-ui="hifi"] ::placeholder { color: var(--ink-3); }
+html[data-ui="hifi"] .field { color: var(--ink-2); }
+html[data-ui="hifi"] .chip { background: var(--paper); border-color: var(--line); color: var(--ink-2); }
+
+/* ---------------------------------------------------------------- provenance (rule 4 — meaning fixed, look refined) */
+html[data-ui="hifi"] .prov-ai { border: 1.5px dashed var(--ai) !important; background: var(--ai-bg); }
+html[data-ui="hifi"] .prov-user { border: 1.5px solid var(--user) !important; background: var(--user-bg); }
+html[data-ui="hifi"] .prov-tag { font: 600 10px/1 var(--text); letter-spacing: .08em; padding: 4px 7px; border-radius: 999px; }
+html[data-ui="hifi"] .tag-ai { color: var(--ai); border: 1px dashed var(--ai); background: transparent; }
+html[data-ui="hifi"] .tag-user { color: var(--user); border: 1px solid var(--user); background: transparent; }
+html[data-ui="hifi"] .tag-sample { color: var(--ink-2); border-color: var(--ink-3); background: transparent; }
+html[data-ui="hifi"] .cite-chip { background: transparent; border: 1px solid var(--line); color: var(--ink-2); border-radius: 999px; padding: 1px 8px; }
+html[data-ui="hifi"] .cite-chip:hover { border-color: var(--ink-3); color: var(--ink); }
+html[data-ui="hifi"] .cite-pop, html[data-ui="hifi"] .ms-detail, html[data-ui="hifi"] .preview {
+  background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); color: var(--ink);
+}
+html[data-ui="hifi"] .ms-pill { font-weight: 600; }
+html[data-ui="hifi"] .ms-bar { background: var(--line-2); border-radius: 4px; overflow: hidden; }
+html[data-ui="hifi"] .ms-bar i { background: var(--amber); }
+html[data-ui="hifi"] .tradeoff .box { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 18px 20px; }
+
+/* ---------------------------------------------------------------- shell: top bar, stepper, drawers */
+html[data-ui="hifi"] .topbar { height: 64px; padding: 0 24px; background: rgba(14, 14, 16, .86); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line-2); }
+html[data-ui="hifi"] .brand { font: 800 18px/1 var(--display); letter-spacing: .22em; border: 0; padding: 0; color: var(--ink); }
+html[data-ui="hifi"] .brand::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 10px; vertical-align: 2px; background: radial-gradient(circle at 35% 35%, var(--amber-2), var(--amber)); box-shadow: 0 0 12px rgba(244, 181, 69, .7); }
+html[data-ui="hifi"] .stepper ol { gap: 2px; }
+html[data-ui="hifi"] .step { color: var(--ink-3); border-radius: 999px; padding: 6px 12px; font-weight: 500; }
+html[data-ui="hifi"] .step:hover { color: var(--ink-2); background: var(--fill); }
+html[data-ui="hifi"] .step.is-visited { color: var(--ink-2); }
+html[data-ui="hifi"] .step.is-current { color: var(--ink); border: 0; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); font-weight: 600; }
+html[data-ui="hifi"] .step-num { border: 0; background: var(--fill); width: 22px; height: 22px; font-weight: 600; }
+html[data-ui="hifi"] .step.is-current .step-num { background: var(--amber); color: var(--amber-ink); }
+html[data-ui="hifi"] .step-sep { color: var(--line); }
+html[data-ui="hifi"] .drawer { top: 64px; background: var(--bg-2); border-left: 1px solid var(--line); box-shadow: -24px 0 48px -24px rgba(0, 0, 0, .7); }
+html[data-ui="hifi"] .drawer-head { border-bottom: 1px solid var(--line-2); padding: 16px 20px; }
+html[data-ui="hifi"] .drawer-body { padding: 20px; }
+html[data-ui="hifi"] .saved-item { border-bottom-color: var(--line-2); }
+html[data-ui="hifi"] .ui-switch button { padding: 4px 10px; font-size: 12px; }
+
+/* ---------------------------------------------------------------- page scaffolds */
+html[data-ui="hifi"] .page { max-width: 1160px; padding: 56px 32px 140px; }
+html[data-ui="hifi"] .crumb { color: var(--ink-3); text-decoration: none; }
+html[data-ui="hifi"] .crumb:hover { color: var(--ink); }
+html[data-ui="hifi"] .stage-head { gap: 28px; margin-bottom: 44px; }
+html[data-ui="hifi"] .stage-num { font-family: var(--display); font-size: 88px; font-weight: 800; color: transparent; -webkit-text-stroke: 1px var(--line); line-height: .85; }
+html[data-ui="hifi"] .stage-head p { color: var(--ink-2); font-size: 16px; }
+html[data-ui="hifi"] .panel { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 24px; }
+html[data-ui="hifi"] .ph-img { background: var(--fill); border: 1px dashed var(--line); border-radius: var(--r-sm); color: var(--ink-3); }
+html[data-ui="hifi"] .status-line { color: var(--ink-2); }
+html[data-ui="hifi"] .drafting { color: var(--ai); }
+
+/* ---------------------------------------------------------------- 01 Onboarding */
+html[data-ui="hifi"] .ob-wrap { grid-template-columns: minmax(0, 1fr) 340px; gap: 48px; }
+html[data-ui="hifi"] .ob-card { padding: 36px; }
+html[data-ui="hifi"] .ob-progress span { height: 3px; border-radius: 3px; background: var(--line-2); }
+html[data-ui="hifi"] .ob-progress span.on { background: var(--amber); }
+html[data-ui="hifi"] .opt-grid { gap: 12px; }
+html[data-ui="hifi"] .opt { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); padding: 16px 18px; color: var(--ink); transition: border-color .15s, background .15s; }
+html[data-ui="hifi"] .opt:hover { border-color: var(--ink-3); background: var(--raised); }
+html[data-ui="hifi"] .opt b { font-family: var(--display); font-size: 16px; margin-bottom: 2px; }
+html[data-ui="hifi"] .opt[aria-pressed="true"] { border: 1.5px solid var(--user); background: var(--user-bg); }
+html[data-ui="hifi"] .ob-foot { border-top-color: var(--line-2); margin-top: 32px; padding-top: 20px; }
+html[data-ui="hifi"] .suggest-chip button { background: transparent; border-color: var(--line); color: var(--ink); }
+html[data-ui="hifi"] .suggest-chip button:hover { border-color: var(--ink-3); }
+html[data-ui="hifi"] .summary dt { color: var(--ink-3); }
+html[data-ui="hifi"] .not-shared { color: var(--ink-3); }
+html[data-ui="hifi"] .readback { color: var(--ink-2); font-size: 15px; border-left: 2px solid var(--ai); padding-left: 12px; }
+
+/* ---------------------------------------------------------------- 02 Reflection */
+html[data-ui="hifi"] .rf-wrap { gap: 48px; }
+html[data-ui="hifi"] .story-preview { background: var(--bg-2); border-color: var(--line-2); border-radius: var(--r-sm); color: var(--ink-2); }
+html[data-ui="hifi"] .story-preview mark { background: rgba(179, 166, 255, .22); color: var(--ink); outline: 0; border-bottom: 1px dashed var(--ai); }
+html[data-ui="hifi"] .cap-card { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 16px 18px; margin-bottom: 12px; }
+html[data-ui="hifi"] .cap-card .cap-name { font-family: var(--display); font-size: 16px; }
+html[data-ui="hifi"] .cap-card blockquote { border-left-color: var(--line); color: var(--ink-2); }
+html[data-ui="hifi"] .origin { border: 1.5px dashed var(--line); color: var(--ink-2); }
+html[data-ui="hifi"] .origin.has { border: 2px solid var(--user); background: radial-gradient(circle, rgba(79, 209, 189, .16), rgba(79, 209, 189, .03) 70%); box-shadow: 0 0 60px -10px rgba(79, 209, 189, .35); color: var(--ink); }
+html[data-ui="hifi"] .origin b { font-family: var(--display); font-size: 40px; }
+html[data-ui="hifi"] .energy button { background: transparent; border-color: var(--line); color: var(--ink-2); border-radius: 6px; }
+html[data-ui="hifi"] .energy button[aria-pressed="true"] { background: var(--raised); color: var(--ink); border-color: var(--ink-3); }
+
+/* ---------------------------------------------------------------- 03 Bubble Map (dark dot-grid canvas, amber orbs) */
+html[data-ui="hifi"] .map-home { height: calc(100vh - 64px); }
+html[data-ui="hifi"] .map-toolbar { background: var(--bg-2); border-bottom: 1px solid var(--line-2); padding: 12px 24px; gap: 14px; }
+html[data-ui="hifi"] .map-stage { background-color: var(--bg); background-image: radial-gradient(rgba(255, 255, 255, .07) 1px, transparent 1px); background-size: 26px 26px; }
+html[data-ui="hifi"] .ring-line { stroke: rgba(255, 255, 255, .14); stroke-dasharray: 2 7; }
+html[data-ui="hifi"] .ring-label { font: 600 10px var(--text); letter-spacing: .2em; fill: var(--ink-3); }
+html[data-ui="hifi"] .bubble circle.b { fill: rgba(244, 181, 69, .82); stroke: var(--amber-2); stroke-width: 1; filter: drop-shadow(0 0 14px rgba(244, 181, 69, .35)); transition: fill .15s; }
+html[data-ui="hifi"] .bubble:hover circle.b, html[data-ui="hifi"] .bubble:focus circle.b, html[data-ui="hifi"] .bubble.is-hot circle.b { fill: var(--amber-2); stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 22px rgba(244, 181, 69, .6)); }
+html[data-ui="hifi"] .bubble.is-dim { opacity: .14; }
+html[data-ui="hifi"] .bubble.is-pulse circle.halo { stroke: var(--amber); stroke-width: 2; }
+html[data-ui="hifi"] .bubble text { fill: var(--ink); font: 500 12px var(--text); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+html[data-ui="hifi"] .bubble .badge { fill: var(--amber-ink); stroke: none; }
+html[data-ui="hifi"] .origin-node circle { fill: rgba(79, 209, 189, .12); stroke: var(--user); stroke-width: 2; filter: drop-shadow(0 0 24px rgba(79, 209, 189, .35)); }
+html[data-ui="hifi"] .origin-node text { fill: var(--ink); font: 600 11px var(--text); }
+html[data-ui="hifi"] .link-line { stroke: rgba(255, 255, 255, .18); }
+html[data-ui="hifi"] .map-intro, html[data-ui="hifi"] .sample-banner, html[data-ui="hifi"] .map-bottom, html[data-ui="hifi"] .save-tray {
+  background: rgba(20, 20, 23, .82); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink); box-shadow: var(--shadow);
+}
+html[data-ui="hifi"] .map-intro { padding: 18px 20px; max-width: 340px; }
+html[data-ui="hifi"] .map-intro h1 { font-size: 22px; }
+html[data-ui="hifi"] .map-bottom { border-radius: 999px; padding: 6px 14px; }
+html[data-ui="hifi"] .save-tray { border-style: dashed; }
+html[data-ui="hifi"] .save-tray.is-over { border-color: var(--amber); background: rgba(244, 181, 69, .08); }
+html[data-ui="hifi"] .drag-ghost { border-color: var(--amber); background: rgba(244, 181, 69, .2); color: var(--ink); }
+html[data-ui="hifi"] .preview { padding: 16px 18px; width: 310px; }
+html[data-ui="hifi"] .preview .foot { border-top-color: var(--line-2); }
+html[data-ui="hifi"] .list-view table { background: var(--paper); border-radius: var(--r); overflow: hidden; }
+html[data-ui="hifi"] .list-view th, html[data-ui="hifi"] .list-view td { border-bottom-color: var(--line-2); padding: 12px 14px; }
+html[data-ui="hifi"] .list-view th button { color: var(--ink-2); }
+
+/* ---------------------------------------------------------------- 04 Market report (single-column editorial rhythm) */
+html[data-ui="hifi"] .rp-head { top: 64px; background: rgba(14, 14, 16, .9); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line-2); padding: 14px 32px; }
+html[data-ui="hifi"] .rp-head h1 { font-size: 24px; }
+html[data-ui="hifi"] .rp-body { gap: 40px; padding: 40px 32px 120px; }
+html[data-ui="hifi"] .rail { top: 150px; }
+html[data-ui="hifi"] .rail a { color: var(--ink-3); border-left: 1px solid var(--line-2); padding: 7px 14px; }
+html[data-ui="hifi"] .rail a:hover { color: var(--ink-2); }
+html[data-ui="hifi"] .rail a.is-active { color: var(--ink); border-left: 2px solid var(--amber); }
+html[data-ui="hifi"] .report section { padding: 44px 0; border-bottom: 1px solid var(--line-2); scroll-margin-top: 150px; }
+html[data-ui="hifi"] .report section > h2 { font-size: 26px; }
+html[data-ui="hifi"] .report section > h2 .sec { font: 600 12px var(--text); color: var(--amber); letter-spacing: .12em; }
+html[data-ui="hifi"] .takeaway { font: 500 20px/1.45 var(--display); color: var(--ink); }
+html[data-ui="hifi"] .kpis { gap: 12px; }
+html[data-ui="hifi"] .kpi { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 18px; }
+html[data-ui="hifi"] .kpi .v { font: 700 26px/1.15 var(--display); font-variant-numeric: tabular-nums; margin: 4px 0; }
+html[data-ui="hifi"] .kpi .l { color: var(--ink-3); font-weight: 500; }
+html[data-ui="hifi"] .chart svg { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); }
+html[data-ui="hifi"] .chart .axis { stroke: var(--line); } html[data-ui="hifi"] .chart .grid { stroke: var(--line-2); }
+html[data-ui="hifi"] .chart .band { fill: rgba(244, 181, 69, .12); } html[data-ui="hifi"] .chart .line { stroke: var(--amber); }
+html[data-ui="hifi"] .chart .dot { fill: var(--amber); } html[data-ui="hifi"] .chart text { fill: var(--ink-3); }
+html[data-ui="hifi"] .bars .track { background: var(--line-2); border-radius: 4px; overflow: hidden; }
+html[data-ui="hifi"] .bars .track i { background: var(--amber); opacity: .8; }
+html[data-ui="hifi"] .sim-chip { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 14px 16px; }
+html[data-ui="hifi"] .sim-chip:hover { border-color: var(--ink-3); }
+html[data-ui="hifi"] .chat { top: 150px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; height: calc(100vh - 180px); }
+html[data-ui="hifi"] .chat-head, html[data-ui="hifi"] .chat-form { border-color: var(--line-2); }
+html[data-ui="hifi"] .chat-quick { border-top-color: var(--line-2); }
+html[data-ui="hifi"] .msg { border-radius: var(--r); }
+html[data-ui="hifi"] .msg.user { border: 1.5px solid var(--user); background: var(--user-bg); }
+html[data-ui="hifi"] .msg.ai { border: 1.5px dashed var(--ai); background: var(--ai-bg); }
+html[data-ui="hifi"] .msg td { border-color: var(--line); }
+html[data-ui="hifi"] .chat-min-btn { background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--r); color: var(--ink-2); }
+
+/* ---------------------------------------------------------------- 05A Simulation — the one bright surface (warm studio whiteboard) */
+html[data-ui="hifi"] .sim-top { background: var(--bg-2); border-bottom: 1px solid var(--line-2); padding: 12px 32px; }
+html[data-ui="hifi"] .board-viewport,
+html[data-ui="hifi"] .guided {
+  --paper: #ffffff; --raised: #ffffff; --ink: #1d1b17; --ink-2: #57534b; --ink-3: #8b867b;
+  --line: rgba(29, 27, 23, .14); --line-2: rgba(29, 27, 23, .08); --fill: rgba(29, 27, 23, .04);
+  --ai: #6b5bd2; --ai-bg: #f2f0fd; --user: #1b8576; --user-bg: #e8f5f2;
+  color: var(--ink); color-scheme: light;
+}
+html[data-ui="hifi"] .board-viewport { background-color: var(--board); background-image: radial-gradient(rgba(29, 27, 23, .13) 1px, transparent 1px); background-size: 22px 22px; }
+html[data-ui="hifi"] .guided { background: var(--board); border-radius: var(--r); margin-top: 24px; }
+html[data-ui="hifi"] .zone { background: rgba(255, 255, 255, .5); border: 1px solid var(--line); border-radius: 16px; }
+html[data-ui="hifi"] .zone > header .zn { font-family: var(--display); color: var(--amber); }
+html[data-ui="hifi"] .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 6px 16px -8px rgba(0, 0, 0, .18); color: var(--ink); }
+html[data-ui="hifi"] .card.is-dragging { box-shadow: 0 18px 36px -12px rgba(0, 0, 0, .35); }
+html[data-ui="hifi"] .guided .zone-g { background: #fff; border: 1px solid var(--line); border-radius: var(--r); }
+html[data-ui="hifi"] .meter .track { border: 0; background: var(--line-2); border-radius: 999px; height: 8px; }
+html[data-ui="hifi"] .meter .role-mark { background: var(--amber); width: 3px; border-radius: 2px; }
+html[data-ui="hifi"] input[type=range] { accent-color: var(--amber); }
+html[data-ui="hifi"] .board-viewport .btn, html[data-ui="hifi"] .guided .btn { color: var(--ink); }
+html[data-ui="hifi"] .board-viewport .opt, html[data-ui="hifi"] .guided .opt { background: #fff; color: var(--ink); border-color: var(--line); }
+html[data-ui="hifi"] .board-ctrl { background: rgba(255, 255, 255, .9); border: 1px solid var(--line); border-radius: 999px; padding: 4px 6px; }
+html[data-ui="hifi"] .decision-bar { height: 72px; background: rgba(14, 14, 16, .92); backdrop-filter: blur(14px); border-top: 1px solid var(--line-2); padding: 0 32px; }
+
+/* ---------------------------------------------------------------- 05B Roadmap (back to the grounded dark studio) */
+html[data-ui="hifi"] .draft-badge { border: 1px dashed var(--ai); color: var(--ai); border-radius: 999px; padding: 5px 12px; letter-spacing: .12em; font-size: 11px; }
+html[data-ui="hifi"] .cstrip { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 18px 22px; gap: 28px; }
+html[data-ui="hifi"] .phases { gap: 16px; }
+html[data-ui="hifi"] .phase { background: transparent; border: 0; border-top: 2px solid var(--line); border-radius: 0; padding: 18px 2px 0; }
+html[data-ui="hifi"] .phase .pn { font-family: var(--display); color: transparent; -webkit-text-stroke: 1px var(--ink-3); font-size: 44px; }
+html[data-ui="hifi"] .phase .gr { background: var(--fill); border-radius: var(--r-sm); color: var(--ink-2); }
+html[data-ui="hifi"] .step-card { background: var(--paper); border-radius: var(--r); padding: 14px; }
+html[data-ui="hifi"] .step-card .st-title { font-family: var(--display); font-size: 15px; }
+html[data-ui="hifi"] .step-card .st-title[contenteditable="true"] { background: var(--bg-2); outline-color: var(--amber); }
+html[data-ui="hifi"] .step-card .changed { background: rgba(244, 181, 69, .16); color: var(--amber-2); border-color: var(--amber); border-radius: 999px; }
+html[data-ui="hifi"] .totals b { font: 700 24px/1.2 var(--display); }
+
+/* ---------------------------------------------------------------- AI layer (Inspector, banners, AI map) */
+html[data-ui="hifi"] .ai-btn { border-color: var(--ai); color: var(--ai); }
+html[data-ui="hifi"] .ai-mode-dot.mode-live { color: var(--user); } html[data-ui="hifi"] .ai-mode-dot.mode-cached { color: var(--ai); } html[data-ui="hifi"] .ai-mode-dot.mode-offline { color: var(--ink-3); }
+html[data-ui="hifi"] .ai-modes button { background: var(--paper); border-color: var(--line); color: var(--ink); border-radius: var(--r-sm); }
+html[data-ui="hifi"] .ai-modes button[aria-pressed="true"] { border: 1.5px solid var(--ai); background: var(--ai-bg); }
+html[data-ui="hifi"] .ai-svcs, html[data-ui="hifi"] .ai-entry { background: var(--paper); border-color: var(--line-2); border-radius: var(--r-sm); }
+html[data-ui="hifi"] .ai-entry.is-live { border-left-color: var(--user); } html[data-ui="hifi"] .ai-entry.is-cached { border-left-color: var(--ai); }
+html[data-ui="hifi"] .ai-entry.is-fallback { border-left-color: var(--warn); } html[data-ui="hifi"] .ai-entry.is-error { border-left-color: var(--bad); }
+html[data-ui="hifi"] .ai-id { background: var(--ink); color: var(--bg); }
+html[data-ui="hifi"] .ai-tag { color: var(--ink-2); border-color: var(--line); }
+html[data-ui="hifi"] .ai-pre { background: var(--bg); border-color: var(--line-2); color: var(--ink-2); }
+html[data-ui="hifi"] .ai-guards { color: var(--warn); } html[data-ui="hifi"] .ai-guard-n { color: var(--warn); } html[data-ui="hifi"] .ai-err { color: var(--bad); }
+html[data-ui="hifi"] .pb { background: transparent; color: var(--ai); border-color: rgba(179, 166, 255, .5); border-radius: 999px; padding: 2px 7px; font-family: var(--text); }
+html[data-ui="hifi"] .pb.pb-off { color: var(--warn); border-color: rgba(233, 185, 73, .5); }
+html[data-ui="hifi"] .ai-banner { background: var(--ai-bg); border: 1px dashed rgba(179, 166, 255, .55); border-radius: var(--r); padding: 10px 14px; color: var(--ink-2); }
+html[data-ui="hifi"] .ai-banner b { color: var(--ink); }
+html[data-ui="hifi"] .ai-banner.is-off { background: rgba(233, 185, 73, .06); border-color: rgba(233, 185, 73, .45); }
+html[data-ui="hifi"] .ai-banner .btn[aria-pressed="true"] { background: var(--raised); color: var(--ink); border-color: var(--ai); }
+html[data-ui="hifi"] .src-list li { border-bottom-color: var(--line-2); }
+html[data-ui="hifi"] .src-id, html[data-ui="hifi"] sup.cite-n { color: var(--ai); border-color: rgba(179, 166, 255, .5); }
+html[data-ui="hifi"] .insufficient { color: var(--warn); }
+html[data-ui="hifi"] .aim-card { background: var(--paper); border: 1px solid var(--line-2); border-radius: var(--r); padding: 14px 16px; }
+html[data-ui="hifi"] .aim-card.prov-ai { border: 1px dashed rgba(179, 166, 255, .45) !important; background: var(--paper); }
+html[data-ui="hifi"] .aim-lvl { border-color: var(--line); color: var(--ink-2); }
+html[data-ui="hifi"] .aim-guards { color: var(--ink-3); }
+
+@media (max-width: 760px) {
+  html[data-ui="hifi"] .page { padding: 32px 18px 120px; }
+  html[data-ui="hifi"] .stage-num { font-size: 56px; }
+  html[data-ui="hifi"] .topbar { padding: 0 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-ui="hifi"] .btn-hero, html[data-ui="hifi"] .btn, html[data-ui="hifi"] .opt { transition: none; }
+  html[data-ui="hifi"] .btn-hero:hover { transform: none; }
+}
+@media print {
+  html[data-ui="hifi"], html[data-ui="hifi"] body { background: #fff; color: #111; color-scheme: light; }
+}
+
+/* ---------------------------------------------------------------- fixes found in browser review */
+/* index.html sets an inline white background on the map's search status line */
+html[data-ui="hifi"] #search-status { background: var(--bg-2) !important; border-bottom: 1px solid var(--line-2) !important; color: var(--ink-3); font-size: 12px; }
+/* six steps + actions must fit the top bar without a scrollbar */
+html[data-ui="hifi"] .stepper { scrollbar-width: none; }
+html[data-ui="hifi"] .stepper::-webkit-scrollbar { display: none; }
+html[data-ui="hifi"] .step-sep { display: none; }
+html[data-ui="hifi"] .step { padding: 6px 10px 6px 6px; font-size: 13px; }
+html[data-ui="hifi"] .topbar { gap: 20px; }
+html[data-ui="hifi"] .topbar-actions .btn { padding: 6px 12px; font-size: 13px; }
+/* Below ~1600px the six step names don't fit beside the actions: show names for the current step only;
+   the others collapse to their number / ✓ (names stay in the DOM, so screen readers still read them). */
+@media (max-width: 1599px) {
+  html[data-ui="hifi"] .step:not(.is-current) { font-size: 0; gap: 0; padding: 6px; }
+  html[data-ui="hifi"] .step:not(.is-current) .step-num { font-size: 11px; }
+}
+html[data-ui="hifi"] .map-toolbar .search { width: 300px; }
+
+/* roadmap constraint toggles: keep each option on one line; let the group wrap instead */
+html[data-ui="hifi"] .seg button { white-space: nowrap; }
+html[data-ui="hifi"] .cstrip { display: flex; flex-wrap: wrap; gap: 16px 28px; }
+html[data-ui="hifi"] .cstrip > div { min-width: 0; }
