@@ -1,4 +1,5 @@
-/* Stage 02 — Guided Reflection: stories → AI capability chips → confirm / rename / reject → Origin core. */
+/* Stage 02 — Guided Reflection: one story at a time → AI capability suggestions as a review queue → confirm / rename / reject.
+ * Evidence and matching detail sit behind "Why?" (docs/SIMPLIFICATION.md). */
 (function () {
   'use strict';
   const P = window.PIVOT;
@@ -22,6 +23,9 @@
   const LIVE = P.LIVE;
   const liveBy = {}; // story index → was the last extraction live?
   let addingOwn = false;
+  let active = Math.max(0, [0, 1, 2].find((i) => !(P.state.stories[i] || '').trim()) ?? 0); // first empty story
+  if (!(P.state.stories[0] || '').trim()) active = 0;
+  const openWhy = new Set(); // capability ids whose details are expanded
   const background = () => { const it = P.state.intent || {}; return [it.currentRole, it.years ? `${it.years} yrs` : '', it.cvDraft && it.cvDraft.domain].filter(Boolean).join(' · ') || 'not shared'; };
 
   const caps = () => P.state.capabilities;
@@ -38,38 +42,49 @@
   }
 
   function storiesHTML() {
-    return PROMPTS.map((p, i) => `<div class="story"><label class="field"><b style="color:var(--ink)">${i + 1}. ${p.t}</b> <small>${p.h}</small>` +
-      `<textarea data-story="${i}" placeholder="Write 3–5 sentences in your own words…">${esc(P.state.stories[i] || '')}</textarea></label>` +
-      `<div class="row"><button type="button" class="btn sm" data-extract="${i}">Suggest capabilities from this story</button>` +
-      `<select data-sample="${i}" style="width:auto;font-size:12px;padding:4px"><option value="">Use a sample story…</option>${D.sampleStories.map((s, k) => `<option value="${k}">${esc(s.persona)}</option>`).join('')}</select></div>` +
-      (draftingIdx.has(i) ? P.aiWorking('B1', 'AI is reading your story and quoting the evidence…') : '') +
-      (notes[i] ? `<p class="muted" style="font-size:12px;margin-top:6px">${esc(notes[i])} ${LIVE && liveBy[i] != null ? LIVE.poweredBy('B1', liveBy[i]) : ''}</p>` : '') +
-      (probes[i] && probes[i].length ? probes[i].map((q) => `<p class="probe prov-ai">${P.provTag('ai')} Follow-up: ${esc(q)}</p>`).join('') : '') +
-      `<div data-preview="${i}">${storyPreview(i)}</div></div>`).join('');
+    const i = active; const p = PROMPTS[i];
+    const done = (k) => (P.state.stories[k] || '').trim().length > 10;
+    return `<div class="story-tabs" role="tablist" aria-label="Your stories">${PROMPTS.map((x, k) => `<button type="button" role="tab" class="story-tab" data-story-tab="${k}" aria-selected="${k === i}"><span class="gn">${done(k) ? '✓' : k + 1}</span>Story ${k + 1}</button>`).join('')}</div>` +
+      `<div class="story"><h2 class="story-q">${p.t}</h2><p class="muted">${p.h}</p>` +
+      `<label class="field"><span class="visually-hidden">${p.t}</span><textarea data-story="${i}" placeholder="Write 3–5 sentences in your own words…">${esc(P.state.stories[i] || '')}</textarea></label>` +
+      `<div class="row"><button type="button" class="btn" data-extract="${i}" ${draftingIdx.has(i) ? 'disabled' : ''}>Suggest capabilities from this story</button><span class="spacer"></span>` +
+      `<select data-sample="${i}" class="sample-select" aria-label="Use a sample story"><option value="">Use a sample story…</option>${D.sampleStories.map((x, k) => `<option value="${k}">${esc(x.persona)}</option>`).join('')}</select></div>` +
+      (draftingIdx.has(i) ? P.aiWorking('B1', 'Reading your story and quoting the evidence…') : '') +
+      (notes[i] ? `<p class="muted" style="font-size:13px;margin-top:8px">${esc(notes[i])} ${LIVE && liveBy[i] != null ? LIVE.poweredBy('B1', liveBy[i]) : ''}</p>` : '') +
+      (probes[i] && probes[i].length ? `<details class="ob-help"><summary>The AI has ${probes[i].length} follow-up question${probes[i].length > 1 ? 's' : ''} for this story</summary><div class="ob-help-body">${probes[i].map((q) => `<p class="probe prov-ai">${esc(q)}</p>`).join('')}</div></details>` : '') +
+      `<div data-preview="${i}">${storyPreview(i)}</div>` +
+      (i < 2 ? `<div class="row" style="margin-top:16px"><span class="spacer"></span><button type="button" class="link-btn" data-story-tab="${i + 1}">Next story →</button></div>` : '') + `</div>`;
   }
 
   function capCard(c) {
     const ai = c.status === 'suggested';
     const confirmed = isConfirmed(c);
-    const tag = c.sample ? P.provTag('sample') : '';
     const prov = ai ? P.provTag('ai') : c.status === 'edited' ? P.provTag('edited') : c.status === 'self' ? P.provTag('self') : c.status === 'confirmed' ? P.provTag('user') : '<span class="prov-tag tag-sample">Rejected</span>';
-    const energy = confirmed ? `<span class="energy" role="group" aria-label="Energy">${[['more', 'More of this'], ['', 'Neutral'], ['less', 'Good at it, want less']].map(([v, l]) =>
-      `<button type="button" data-energy="${c.id}|${v}" aria-pressed="${(P.state.energy[c.capId] || '') === v}">${l}</button>`).join('')}</span>` : '';
+    const why = openWhy.has(c.id);
     const name = c.renaming
       ? `<input type="text" data-rename-input="${c.id}" value="${esc(c.label)}"> <button type="button" class="btn sm" data-rename-save="${c.id}">Save</button>`
       : `<span class="cap-name">${esc(c.label)}</span>`;
-    return `<div class="cap-card ${ai ? 'prov-ai' : confirmed ? 'prov-user' : 'is-rejected'}" data-cap="${c.id}" tabindex="0">` +
-      `<div class="cap-top">${name} ${prov} ${tag} ${c.confidence && ai ? `<small class="muted">${esc(c.confidence)}</small>` : ''}${energy}</div>` +
+    const details = `<div class="cap-why">` +
       (c.status === 'edited' && c.origLabel !== c.label ? `<div class="why">AI originally suggested “${esc(c.origLabel)}” — your wording is kept.</div>` : '') +
+      (c.why && ai ? `<div class="why">${esc(String(c.why).replace(/\.$/, ''))}. Not verified — only you can confirm it.</div>` : '') +
+      (c.mapped && c.status !== 'self' ? `<div class="why">Matched to “${esc(D.CAPS[c.capId] || c.mapped.best.label)}” by meaning (similarity ${c.mapped.best.sim.toFixed(2)})${c.capId ? '' : ' — too weak to move the map'}.</div>` : '') +
+      (c.status === 'self' ? `<div class="why">${c.capId ? `Counts as “${esc(D.CAPS[c.capId])}” when matching roles${c.mapped ? ` (similarity ${c.mapped.best.sim.toFixed(2)})` : ''}.` : 'Not in our role model yet — it stays on your profile but won’t move the map.'}</div>` +
+        (c.esco && c.esco.length ? `<div class="why">ESCO skills: ${c.esco.slice(0, 3).map((x) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')}</div>` : '') : '') +
+      (confirmed ? `<div class="row" style="margin-top:6px"><button type="button" class="link-btn" data-act="rename|${c.id}">Rename</button><button type="button" class="link-btn" data-act="unconfirm|${c.id}">Move back to suggestions</button></div>` : '') + `</div>`;
+    if (confirmed) {
+      // compact row: name · energy · Why?
+      const energy = `<span class="energy" role="group" aria-label="Do you want more of this?">${[['more', 'More'], ['', 'Neutral'], ['less', 'Less']].map(([v, l]) =>
+        `<button type="button" data-energy="${c.id}|${v}" aria-pressed="${(P.state.energy[c.capId] || '') === v}">${l}</button>`).join('')}</span>`;
+      return `<div class="cap-row prov-user" data-cap="${c.id}" tabindex="0"><div class="cap-top">${name}<span class="spacer"></span>${energy}<button type="button" class="link-btn" data-why="${c.id}" aria-expanded="${why}">${why ? 'Less' : 'Why?'}</button></div>` +
+        (why ? (c.evidence ? `<blockquote>“${esc(c.evidence)}” <small>— story ${c.storyIdx + 1}</small></blockquote>` : '') + details : '') + `</div>`;
+    }
+    return `<div class="cap-card ${ai ? 'prov-ai' : 'is-rejected'}" data-cap="${c.id}" tabindex="0">` +
+      `<div class="cap-top">${name} ${prov}</div>` +
       (c.evidence ? `<blockquote>“${esc(c.evidence)}” <small>— your story ${c.storyIdx + 1}</small></blockquote>` : '') +
-      (c.why && ai ? `<div class="why">Why suggested: ${esc(String(c.why).replace(/\.$/, ''))}. Not verified — only you can confirm it.</div>` : '') +
-      (c.mapped && c.status !== 'self' ? `<div class="why">Placed on “${esc(D.CAPS[c.capId] || c.mapped.best.label)}” by meaning-similarity (B3 · embeddings · ${c.mapped.best.sim.toFixed(2)})${c.capId ? '' : ' — below the match threshold, so it won’t move the map'}.</div>` : '') +
-      (c.status === 'self' ? `<div class="why">${c.capId ? `Mapped to “${esc(D.CAPS[c.capId])}” for role matching ${P.provTag('ai')}${c.mapped ? ` <small>(B3 embeddings · similarity ${c.mapped.best.sim.toFixed(2)})</small>` : ''}` : `Not in our role model yet — it stays on your profile but won’t move the map.${c.mapped ? ` <small>(closest: “${esc(c.mapped.best.label)}”, similarity ${c.mapped.best.sim.toFixed(2)} — below threshold)</small>` : ''}`}</div>` +
-        (c.esco && c.esco.length ? `<div class="why">ESCO (EU skills taxonomy): ${c.esco.slice(0, 3).map((x) => `<a href="${esc(x.uri)}" target="_blank" rel="noopener">${esc(x.title)}</a>`).join(' · ')} <small>B4</small></div>` : '') : '') +
-      `<div class="row" style="margin-top:6px">` +
-      (ai ? `<button type="button" class="btn sm" data-act="confirm|${c.id}">✓ Confirm</button><button type="button" class="btn sm" data-act="rename|${c.id}">✎ Rename</button><button type="button" class="btn sm" data-act="reject|${c.id}">✕ Not me</button>` : '') +
-      (confirmed ? `<button type="button" class="link-btn" data-act="rename|${c.id}">rename</button><button type="button" class="link-btn" data-act="unconfirm|${c.id}">move back to drafts</button>` : '') +
-      (c.status === 'rejected' ? `<button type="button" class="link-btn" data-act="restore|${c.id}">restore as draft</button>` : '') +
+      (why ? details : '') +
+      `<div class="row" style="margin-top:8px">` +
+      (ai ? `<button type="button" class="btn sm btn-yes" data-act="confirm|${c.id}">✓ That’s me</button><button type="button" class="btn sm" data-act="reject|${c.id}">Not me</button><button type="button" class="link-btn" data-act="rename|${c.id}">Rename</button><span class="spacer"></span><button type="button" class="link-btn" data-why="${c.id}" aria-expanded="${why}">${why ? 'Less' : 'Why?'}</button>` : '') +
+      (c.status === 'rejected' ? `<button type="button" class="link-btn" data-act="restore|${c.id}">Restore as a suggestion</button>` : '') +
       `</div></div>`;
   }
 
@@ -78,26 +93,25 @@
     const conf = all.filter(isConfirmed);
     const sugg = all.filter((c) => c.status === 'suggested');
     const rej = all.filter((c) => c.status === 'rejected');
-    const total = conf.length + sugg.length;
-    return `<div class="origin ${conf.length ? 'has' : ''}"><div><span class="wire-label">Origin core</span><b>${conf.length}</b>confirmed capabilit${conf.length === 1 ? 'y' : 'ies'}<br><small>${conf.slice(0, 4).map((c) => esc(c.label)).join(' · ')}${conf.length > 4 ? ' …' : ''}</small></div></div>` +
-      `<p style="text-align:center"><b>${conf.length} of ${total} confirmed by you</b></p>` +
-      `<div class="legend-prov" style="justify-content:center;margin-bottom:16px">${P.provTag('ai')} suggested from your words ${P.provTag('user')} you confirmed ${P.provTag('self')} you added</div>` +
+    const need = Math.min(conf.length, 3);
+    return `<div class="caps-head"><div><h2>Your capabilities</h2><p class="muted">${conf.length} confirmed${conf.length < 3 ? ` · confirm ${3 - conf.length} more to build your map` : ' — these sit at the centre of your map'}</p></div>` +
+      `<div class="need-bar" aria-hidden="true">${[0, 1, 2].map((k) => `<span class="${k < need ? 'on' : ''}"></span>`).join('')}</div></div>` +
       (lastRejected ? `<p class="note">Removed “${esc(lastRejected.label)}”. <button type="button" class="link-btn" data-act="undo|${lastRejected.id}">Undo</button></p>` : '') +
-      (sugg.length ? `<h3>Draft for your review (${sugg.length})</h3>${sugg.map(capCard).join('')}` : '') +
-      (conf.length ? `<h3 style="margin-top:18px">At the centre of your map (${conf.length})</h3><p class="muted" style="font-size:12px">Energy compass: being good at something isn’t the same as wanting more of it. This feeds each Match Signal.</p>${conf.map(capCard).join('')}` : '') +
-      `<h3 style="margin-top:18px">Add your own</h3><div class="row"><input type="text" id="own-cap" placeholder="e.g. Running workshops" style="flex:1"><button type="button" class="btn sm" data-add-own ${addingOwn ? 'disabled' : ''}>Add</button></div>` +
-      (addingOwn ? P.aiWorking('B3', 'Placing it on the capability model (embeddings) + ESCO lookup…') : '') +
-      (rej.length ? `<details style="margin-top:16px"><summary class="muted" style="font-size:13px">Rejected (${rej.length}) — won’t be suggested again</summary>${rej.map(capCard).join('')}</details>` : '');
+      (sugg.length ? `<h3 class="sub">To review (${sugg.length})</h3>${sugg.map(capCard).join('')}` : (conf.length ? '' : `<div class="sim-empty"><p class="muted">Write a story on the left, then press <b>Suggest capabilities</b>. Suggestions appear here for you to confirm.</p></div>`)) +
+      (conf.length ? `<h3 class="sub">Confirmed by you (${conf.length})</h3><p class="muted" style="font-size:13px;margin:-6px 0 10px">More / Less: do you want more of this in your next role? Being good at something isn’t the same as wanting it.</p><div class="cap-list">${conf.map(capCard).join('')}</div>` : '') +
+      `<details class="ob-help" ${addingOwn ? 'open' : ''}><summary>Missing something? Add it yourself</summary><div class="ob-help-body"><div class="row"><input type="text" id="own-cap" placeholder="e.g. Running workshops" style="flex:1"><button type="button" class="btn sm" data-add-own ${addingOwn ? 'disabled' : ''}>Add</button></div>` +
+      (addingOwn ? P.aiWorking('B3', 'Matching it to the capability model…') : '') + `</div></details>` +
+      (rej.length ? `<details class="ob-help"><summary>Rejected (${rej.length}) — won’t be suggested again</summary><div class="ob-help-body">${rej.map(capCard).join('')}</div></details>` : '');
   }
 
   function render() {
     const n = caps().filter(isConfirmed).length;
-    app.innerHTML = `<div class="stage-head"><span class="stage-num">02</span><div><p class="wire-label">Guided reflection<span class="test-only"> · mechanism in test (OQ-02)</span></p><h1>Look past your job titles</h1><p>Tell a few short work stories. The AI suggests capabilities it hears in them, quoting your words — you decide what’s true.</p></div></div>` +
-      (P.state.isSample ? `<p class="note">You’re seeing Adi’s sample story and capabilities. <button type="button" class="btn sm" data-fresh>Start with my own stories</button></p>` : '') +
+    app.innerHTML = `<div class="stage-head"><div><p class="wire-label">Reflection<span class="test-only"> · mechanism in test (OQ-02)</span></p><h1>Look past your job titles</h1><p>Tell up to three short work stories. The AI points out capabilities it hears — you decide what’s true.</p></div></div>` +
+      (P.state.isSample ? `<p class="note">You’re seeing a sample (Adi). <button type="button" class="link-btn" data-fresh>Start with my own stories</button></p>` : '') +
       `<div class="rf-wrap"><div id="stories">${storiesHTML()}</div><div id="caps">${capsHTML()}</div></div>` +
-      `<div class="ob-foot"><a class="btn" href="${P.url('pages/onboarding.html')}">← Back to Onboarding</a><span class="spacer"></span>` +
-      `<span class="muted" style="font-size:13px">${n < 3 ? `Confirm at least 3 to build your map (${n}/3)` : 'Ready — you can still change these later'}</span>` +
-      `<button type="button" class="btn-hero" data-go ${n < 3 ? 'disabled' : ''}>Generate my career landscape →</button></div>`;
+      `<div class="ob-foot"><a class="btn" href="${P.url('pages/onboarding.html')}">← Back</a><span class="spacer"></span>` +
+      `<span class="muted" style="font-size:13px">${n < 3 ? `${n} of 3 confirmed` : 'Ready — you can change these later'}</span>` +
+      `<button type="button" class="btn-hero" data-go ${n < 3 ? 'disabled' : ''}>See roles around my strengths →</button></div>`;
   }
 
   function refreshCaps() {
@@ -105,13 +119,13 @@
     const n = caps().filter(isConfirmed).length;
     const go = app.querySelector('[data-go]');
     go.disabled = n < 3;
-    go.previousElementSibling.textContent = n < 3 ? `Confirm at least 3 to build your map (${n}/3)` : 'Ready — you can still change these later';
+    go.previousElementSibling.textContent = n < 3 ? `${n} of 3 confirmed` : 'Ready — you can change these later';
   }
   function refreshStories() {
     const st = document.getElementById('stories');
     const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.story : null;
     st.innerHTML = storiesHTML();
-    if (focused != null) st.querySelector(`[data-story="${focused}"]`).focus();
+    if (focused != null) { const el = st.querySelector(`[data-story="${focused}"]`); if (el) el.focus(); }
   }
   function refreshPreviews() {
     app.querySelectorAll('[data-preview]').forEach((el) => { el.innerHTML = storyPreview(Number(el.dataset.preview)); });
@@ -207,9 +221,14 @@
     const t = e.target;
     if (t.closest('[data-fresh]')) {
       P.update((s) => { s.isSample = false; s.stories = ['', '', '']; s.capabilities = []; s.energy = {}; });
+      active = 0; highlight = null; openWhy.clear();
       render();
       return;
     }
+    const tab = t.closest('[data-story-tab]');
+    if (tab) { active = Number(tab.dataset.storyTab); highlight = null; refreshStories(); const ta = app.querySelector('[data-story]'); if (ta) ta.focus(); return; }
+    const wy = t.closest('[data-why]');
+    if (wy) { const id = wy.dataset.why; if (openWhy.has(id)) openWhy.delete(id); else openWhy.add(id); refreshCaps(); return; }
     const ex = t.closest('[data-extract]');
     if (ex) { extract(Number(ex.dataset.extract)); return; }
     const a = t.closest('[data-act]');

@@ -1,4 +1,4 @@
-/* Stage 01 — Adaptive Onboarding (3 cards + live provisional intent summary). */
+/* Stage 01 — Adaptive Onboarding: six one-question steps (see docs/SIMPLIFICATION.md). Answers stay editable in Profile. */
 (function () {
   'use strict';
   const P = window.PIVOT;
@@ -22,6 +22,7 @@
   let suggestSeq = 0;        // drops stale responses when the user keeps typing
   let readBack = '';
   let cvOpen = false;
+  let helpOpen = false; // CV paste · voice · examples live under "Need a hand?"
   let cvBusy = false;
   let cvNote = '';
   let cvDrafted = false;
@@ -49,37 +50,42 @@
     }).join('')}</div>`;
   }
 
+  const STEPS = 6;
+  const QUESTIONS = [
+    ['What’s behind this change?', 'There’s no wrong answer, and “not sure” is fine.'],
+    ['How clear is your direction right now?', 'This only changes how we guide you — not what you’ll see.'],
+    ['Where are you starting from?', 'Your current role and how long you’ve been doing this kind of work.'],
+    ['In your own words, what’s prompting this?', 'Two or three lines is plenty. The AI suggests how to read it — you decide.'],
+    ['What matters most in what comes next?', 'Pick up to two. They shape the “aspiration” part of each Match Signal.'],
+    ['What does real life allow right now?', 'You can change these any time — the roadmap recalculates.'],
+  ];
   function cardHTML() {
-    const prog = `<div class="ob-progress">${[0, 1, 2].map((i) => `<span class="${i <= card ? 'on' : ''}"></span>`).join('')}</div><p class="wire-label">Card ${card + 1} of 3</p>`;
+    const prog = `<div class="ob-progress" aria-hidden="true">${Array.from({ length: STEPS }, (_, i) => `<span class="${i <= card ? 'on' : ''}"></span>`).join('')}</div><p class="wire-label">Step ${card + 1} of ${STEPS}</p>`;
+    const [q, hint] = QUESTIONS[card];
     let body = '';
-    if (card === 0) {
-      body = `<h2>What’s behind this change?</h2><p class="muted">There’s no wrong answer, and “not sure” is fine.</p>` +
-        optGroup('context', OPTS.context, draft.context) +
-        `<h2>How clear is your direction right now?</h2>` + optGroup('clarity', OPTS.clarity, draft.clarity);
-    } else if (card === 1) {
-      body = `<h2>Where are you starting from?</h2>` +
-        `<div class="row" style="align-items:flex-start"><label class="field" style="flex:2">Current role<input type="text" data-f="currentRole" value="${esc(draft.currentRole)}" placeholder="e.g. Operations Manager"></label>` +
-        `<label class="field" style="flex:1">Years of experience<input type="number" min="0" max="50" data-f="years" value="${esc(draft.years)}"></label></div>` +
-        `<label class="field">In your own words — what’s prompting this change? <small>(optional · 2–3 lines · the AI will suggest how to read it, you decide)</small>` +
-        `<textarea data-f="story" placeholder="e.g. I’ve been in operations for 12 years and I’m curious about…">${esc(draft.story)}</textarea></label>` +
-        (cvDrafted ? `<p class="note" style="margin-top:-6px">${P.provTag('ai')} The text above is an AI draft from your CV — edit it so it sounds like you. ${LIVE ? LIVE.poweredBy('A2', true) : ''}</p>` : '') +
-        `<div class="row" style="margin-top:-6px">${micBtn()}<button type="button" class="link-btn" data-cv-toggle>${cvOpen ? 'Hide CV paste' : 'Or paste your CV / LinkedIn — AI drafts this for you'}</button></div>` +
+    if (card === 0) body = optGroup('context', OPTS.context, draft.context);
+    else if (card === 1) body = optGroup('clarity', OPTS.clarity, draft.clarity);
+    else if (card === 2) {
+      body = `<div class="row" style="align-items:flex-start"><label class="field" style="flex:2">Current role<input type="text" data-f="currentRole" value="${esc(draft.currentRole)}" placeholder="e.g. Operations Manager"></label>` +
+        `<label class="field" style="flex:1">Years of experience<input type="number" min="0" max="50" data-f="years" value="${esc(draft.years)}"></label></div>`;
+    } else if (card === 3) {
+      body = `<label class="field"><span class="visually-hidden">What’s prompting this change?</span><textarea data-f="story" placeholder="e.g. I’ve been in operations for 12 years and I’m curious about…">${esc(draft.story)}</textarea></label>` +
+        (cvDrafted ? `<p class="note">${P.provTag('ai')} Drafted from your CV — edit it so it sounds like you. ${LIVE ? LIVE.poweredBy('A2', true) : ''}</p>` : '') +
+        `<div id="suggest-area">${suggestHTML()}</div>` +
+        `<details class="ob-help" ${helpOpen || cvOpen ? 'open' : ''}><summary data-help-toggle>Need a hand?</summary><div class="ob-help-body">` +
+        `<div class="row">${micBtn()}<button type="button" class="btn sm" data-cv-toggle>${cvOpen ? 'Hide CV paste' : 'Paste your CV / LinkedIn'}</button></div>` +
         (cvOpen ? cvHTML() : '') +
-        `<div class="row"><span class="muted" style="font-size:12px">Try:</span>${EXAMPLES.map((e, i) => `<button type="button" class="link-btn" data-example="${i}">${esc(e.label)}</button>`).join('')}</div>` +
-        `<div id="suggest-area" style="margin-top:12px">${suggestHTML()}</div>`;
-    } else {
-      body = `<h2>Your top 2 priorities</h2><p class="muted">Pick up to two. These shape the Aspiration part of each Match Signal.</p>` +
-        optGroup('priorities', P.D.priorities.map((p) => [p, p, '']), draft.priorities || [], true) +
-        `<h2>Real-life constraints</h2><p class="muted">You can change these any time — the Roadmap recalculates live.</p>` +
-        `<h3>Time</h3>` + optGroup('hours', OPTS.hours, cons.hours) +
-        `<h3>Budget &amp; route</h3>` + optGroup('budget', OPTS.budget, cons.budget) +
-        `<h3>Target market</h3>` + optGroup('geo', OPTS.geo, cons.geo) +
-        `<label class="field">Income floor <small>(optional · private, stays on this device · used only to flag pay dips)</small><input type="text" data-f="incomeFloor" value="${esc(cons.incomeFloor)}" placeholder="e.g. ₹18 LPA"></label>`;
+        `<div class="row"><span class="muted" style="font-size:13px">Or try an example:</span>${EXAMPLES.map((e, i) => `<button type="button" class="link-btn" data-example="${i}">${esc(e.label.replace(' example', ''))}</button>`).join('')}</div></div></details>`;
+    } else if (card === 4) body = optGroup('priorities', P.D.priorities.map((x) => [x, x, '']), draft.priorities || [], true);
+    else {
+      const seg = (key) => `<div class="seg" role="group" aria-label="${key}">${OPTS[key].map(([v, t]) => `<button type="button" class="opt-seg" data-k="${key}" data-v="${v}" aria-pressed="${String(cons[key]) === String(v)}">${esc(t)}</button>`).join('')}</div>`;
+      body = `<div class="ob-cons"><div><span class="lbl">Time each week</span>${seg('hours')}</div><div><span class="lbl">Budget &amp; route</span>${seg('budget')}</div><div><span class="lbl">Where you’d work</span>${seg('geo')}</div></div>` +
+        `<details class="ob-help"><summary>Optional: an income floor</summary><div class="ob-help-body"><label class="field">Private — stays on this device, only used to flag pay dips<input type="text" data-f="incomeFloor" value="${esc(cons.incomeFloor)}" placeholder="e.g. ₹18 LPA"></label></div></details>`;
     }
-    const hero = card < 2 ? 'Continue →' : 'Start reflecting →';
-    return `<div class="panel ob-card">${prog}${body}` +
+    const hero = card < STEPS - 1 ? 'Continue →' : 'Start reflecting →';
+    return `<div class="ob-card">${prog}<h1 class="ob-q">${q}</h1><p class="muted ob-hint">${hint}</p>${body}` +
       `<div class="ob-foot">${card > 0 ? '<button type="button" class="btn" data-nav="back">← Back</button>' : ''}` +
-      `<button type="button" class="link-btn" data-nav="skip">Skip / I’m not sure yet</button><span class="spacer"></span>` +
+      `<button type="button" class="link-btn" data-nav="skip">Skip</button><span class="spacer"></span>` +
       `<button type="button" class="btn-hero" data-nav="next">${hero}</button></div></div>`;
   }
 
@@ -155,7 +161,7 @@
     if (draftingNow) return P.aiWorking('A1', 'AI is reading your words…');
     const pending = suggestions.filter((c) => !dismissed.has(c.dim + c.value) && !draft.chips.some((a) => a.dim === c.dim && a.value === c.value));
     if (!pending.length && !draft.chips.length) return draft.story && draft.story.length > 8 ? `<p class="muted" style="font-size:13px">No clear signals in that text — that’s fine, you can choose directly.</p>` : '';
-    return (readBack && pending.length ? `<p class="readback">${esc(readBack)}</p>` : '') + (pending.length ? `<h4>Draft for your review ${P.provTag('ai')} ${LIVE ? LIVE.poweredBy('A1', suggestLive) : ''}</h4><p class="muted" style="font-size:12px">Suggested from your words. Nothing is applied until you accept it.</p>` +
+    return (readBack && pending.length ? `<p class="readback">${esc(readBack)}</p>` : '') + (pending.length ? `<h4>What the AI heard ${P.provTag('ai')} ${LIVE ? LIVE.poweredBy('A1', suggestLive) : ''}</h4><p class="muted" style="font-size:13px">Accept what’s right. Nothing is applied until you do.</p>` +
       pending.map((c) => `<span class="suggest-chip prov-ai" title="Because you wrote: “${esc(c.because)}”">${esc(c.label)} <small>· “${esc(c.because)}”</small>` +
         `<button type="button" data-accept="${esc(c.dim)}|${esc(c.value)}">✓ Accept</button><button type="button" data-dismiss="${esc(c.dim)}|${esc(c.value)}">✕</button></span>`).join('') : '') +
       (draft.chips.length ? `<h4 style="margin-top:10px">Accepted by you</h4>` + draft.chips.map((c) => `<span class="suggest-chip prov-user">✓ ${esc(c.label)} <button type="button" data-unaccept="${esc(c.dim)}|${esc(c.value)}">undo</button></span>`).join('') : '');
@@ -182,8 +188,8 @@
   }
 
   function render() {
-    app.innerHTML = `<div class="stage-head"><span class="stage-num">01</span><div><p class="wire-label">Adaptive onboarding</p><h1>Let’s get just enough context to start</h1><p>Three quick cards, under 90 seconds. Skip anything.</p></div></div>` +
-      `<div class="ob-wrap"><div id="card">${cardHTML()}</div><aside id="summary">${summaryHTML()}</aside></div>`;
+    app.innerHTML = `<div class="ob-single"><div id="card">${cardHTML()}</div><aside id="summary" hidden></aside></div>`;
+    const first = app.querySelector('.opt, input, textarea'); if (first && card > 0) first.focus({ preventScroll: true });
   }
   function renderSuggest() { const el = document.getElementById('suggest-area'); if (el) el.innerHTML = suggestHTML(); document.getElementById('summary').innerHTML = summaryHTML(); }
   function renderSummary() { document.getElementById('summary').innerHTML = summaryHTML(); }
@@ -236,7 +242,7 @@
 
   app.addEventListener('click', (e) => {
     const t = e.target;
-    const opt = t.closest('.opt');
+    const opt = t.closest('.opt, .opt-seg');
     if (opt) {
       const k = opt.dataset.k;
       let v = opt.dataset.v;
@@ -253,6 +259,8 @@
       delete draft.skipped[card];
       document.getElementById('card').innerHTML = cardHTML();
       renderSummary();
+      // one-question steps: a single choice moves you on (with a beat so the selection is seen)
+      if (card === 0 || card === 1) setTimeout(() => { if (card <= 1) { card++; render(); } }, 260);
       return;
     }
     const nav = t.closest('[data-nav]');
@@ -261,17 +269,18 @@
       if (n === 'back') card = Math.max(0, card - 1);
       if (n === 'skip') {
         draft.skipped[card] = true;
-        if (card === 0) { draft.context = null; draft.clarity = null; }
-        if (card === 2) { draft.priorities = []; }
-        if (card === 2) return finish();
+        if (card === 0) draft.context = null;
+        if (card === 1) draft.clarity = null;
+        if (card === 4) draft.priorities = [];
+        if (card === STEPS - 1) return finish();
         card++;
       }
-      if (n === 'next') { if (card === 2) return finish(); card++; }
+      if (n === 'next') { if (card === STEPS - 1) return finish(); card++; }
       render();
       return;
     }
     if (t.closest('[data-mic]')) { toggleMic(); return; }
-    if (t.closest('[data-cv-toggle]')) { cvOpen = !cvOpen; document.getElementById('card').innerHTML = cardHTML(); return; }
+    if (t.closest('[data-cv-toggle]')) { cvOpen = !cvOpen; helpOpen = true; document.getElementById('card').innerHTML = cardHTML(); return; }
     if (t.closest('[data-cv-run]')) { runCV(); return; }
     const ex = t.closest('[data-example]');
     if (ex) {
@@ -299,6 +308,8 @@
       renderSuggest();
     }
   });
+
+  app.addEventListener('toggle', (e) => { if (e.target.matches && e.target.matches('.ob-help') && card === 3) helpOpen = e.target.open; }, true);
 
   app.addEventListener('input', (e) => {
     const f = e.target.dataset.f;

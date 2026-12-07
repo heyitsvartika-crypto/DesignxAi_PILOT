@@ -73,8 +73,8 @@
   function simBanner() {
     if (!LIVE || simBusy || !sim) return '';
     const v = liveVideos();
-    return `<div class="ai-banner">${P.provTag('ai')} <span>Built by AI for this role${sim.grounded ? ` · grounded in ${sim.grounded} report sources` : ''} · ${v ? `${v.length} real clips from YouTube` : 'no clips found'} · ${scenes().length} AI-generated scenes. Treat it as a starting picture, not the truth.</span>` +
-      `<span class="spacer"></span><button type="button" class="btn sm" data-sim-refresh>↻ Rebuild</button></div>`;
+    return `<div class="ai-banner">${P.provTag('ai')} <span>Built by AI for this role · a starting picture, not the truth.</span><span class="muted" style="font-size:12px" title="${sim.grounded ? `Grounded in ${sim.grounded} report sources · ` : ''}${v ? `${v.length} real clips from YouTube` : 'no clips found'} · ${scenes().length} AI-generated scenes">ⓘ</span>` +
+      `<span class="spacer"></span><button type="button" class="link-btn" data-sim-refresh>↻ Rebuild</button></div>`;
   }
   // Loading + empty states replace the old placeholder media
   function pendingHTML(what) {

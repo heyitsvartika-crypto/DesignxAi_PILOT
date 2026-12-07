@@ -1,4 +1,5 @@
-/* Stage 04 — Market Landscape Report: sticky header, anchor rail + scroll-spy, sections A–G, forecast chart, research-partner chat. */
+/* Stage 04 — Market Landscape Report: sticky header, 4 tabs (Summary · Your fit · Outlook · Hiring & sources), forecast chart,
+ * research-partner chat. Detail sits behind "Show details" (docs/SIMPLIFICATION.md). */
 (function () {
   'use strict';
   const P = window.PIVOT;
@@ -21,7 +22,11 @@
   let ctx = {};
   const thread = (P.state.chats && P.state.chats[roleId]) || [];
 
-  const SECTIONS = [['overview', 'Overview'], ['forecast', 'Forecast'], ['skills', 'Skills'], ['geography', 'Geography'], ['tradeoffs', 'Pros & cons'], ['employers', 'Employers'], ['similar', 'Similar roles'], ['sources', 'Sources']];
+  const TABS = [['summary', 'Summary'], ['fit', 'Your fit'], ['outlook', 'Outlook'], ['hiring', 'Hiring & sources']];
+  // old section anchors still land on the right tab
+  const SEC_TAB = { overview: 'summary', tradeoffs: 'summary', skills: 'fit', forecast: 'outlook', geography: 'outlook', employers: 'hiring', similar: 'hiring', sources: 'hiring' };
+  const h0 = location.hash.slice(1);
+  let tab = TABS.some(([id]) => id === h0) ? h0 : SEC_TAB[h0] || 'summary';
 
   // ---------- live report overlay ----------
   const plain = (x) => (x && typeof x === 'object' ? x.text : String(x || ''));
@@ -171,38 +176,44 @@
     const k = r.kpis.map((x) => `<div class="kpi"><div class="l">${esc(x.label)}</div><div class="v">${esc(x.value)}</div><small>${esc(x.sub)}</small>${P.citeChip(x.cite)}</div>`).join('');
     const maxGeo = Math.max(...Object.values(r.geo), 1);
     const maxEmp = Math.max(...r.employers.map((e) => e[1]), 1);
-    return `<section id="overview"><h2><span class="sec">A</span> Overview</h2>${liveBanner()}<p class="takeaway">${esc(r.takeaways.overview)}</p>` +
-      (r.live ? '' : `<p class="note">Report is a <b>draft prepared by AI</b> from the sources cited on each figure ${P.provTag('ai')} — every number is illustrative prototype data.</p>`) + `<div class="kpis">${k}</div></section>` +
+    const next = (id, label) => `<div class="rp-next"><button type="button" class="link-btn" data-tab="${id}">Next: ${label} →</button></div>`;
+    const T = {};
 
-      `<section id="forecast"><h2><span class="sec">B</span> 5–10 year forecast</h2><p class="takeaway">${esc(r.takeaways.forecast)}</p>` +
-      `<div class="row" style="margin-bottom:8px"><div class="seg" role="group" aria-label="Chart series"><button type="button" data-chart="demand" aria-pressed="${chartMode === 'demand'}">Demand 2026–2035</button><button type="button" data-chart="comp" aria-pressed="${chartMode === 'comp'}">Compensation yr 1→10</button></div>` +
+    T.summary = `<section id="overview"><h2>The short version</h2>${liveBanner()}<p class="takeaway">${esc(r.takeaways.overview)}</p>` +
+      (r.live ? '' : `<p class="note">A <b>draft prepared by AI</b> from the sources on each figure ${P.provTag('ai')}. Every number is illustrative prototype data.</p>`) + `<div class="kpis">${k}</div></section>` +
+      `<section id="tradeoffs"><h2>Trade-offs to weigh</h2><p class="muted">Both sides, side by side. The weighing is yours.</p>${P.tradeOff(r.bull.map(txt), r.bear.map(txt))}` +
+      (r.score.energyNotes.length ? `<p class="note" style="margin-top:10px">This role leans on ${esc(r.score.energyNotes.join(', '))}, which you marked as “good at, want less of”.</p>` : '') + `</section>` + next('fit', 'Your fit');
+
+    T.fit = `<section id="skills"><h2>What you bring, what you’d build</h2><p class="takeaway">${esc(r.takeaways.skills)}</p><div class="two-col">` +
+      `<div><h4>Already yours</h4>${r.bring.length ? `<ul class="chip-row">${r.bring.map((b) => `<li class="chip prov-user">✓ ${esc(b.label)}</li>`).join('')}</ul>` : '<p class="muted">None of your confirmed capabilities map directly.</p>'}<p class="muted" style="font-size:12px">${P.provTag('user')} from your Reflection</p></div>` +
+      `<div><h4>To build</h4><ul class="chip-row">${r.build.map((b) => `<li class="chip prov-ai">${esc(b.name)} <small>· ${b.effort === 'L' ? 'large' : b.effort === 'M' ? 'medium' : 'small'} effort</small></li>`).join('')}</ul><p class="muted" style="font-size:12px">${P.provTag('ai')} gap estimate · <a href="${P.url('pages/reflection.html')}">add a capability</a> if one’s missing</p></div></div></section>` + next('outlook', 'Outlook');
+
+    T.outlook = `<section id="forecast"><h2>Where it’s heading</h2><p class="takeaway">${esc(r.takeaways.forecast)}</p>` +
+      `<div class="row" style="margin-bottom:8px"><div class="seg" role="group" aria-label="Chart series"><button type="button" data-chart="demand" aria-pressed="${chartMode === 'demand'}">Demand 2026–2035</button><button type="button" data-chart="comp" aria-pressed="${chartMode === 'comp'}">Pay, year 1→10</button></div>` +
       `<button type="button" class="link-btn" data-charttable>${chartTable ? 'Show chart' : 'Show as table'}</button><span class="spacer"></span>${P.citeChip(r.cites.forecast)}</div>` +
       `<div class="chart">${chartTable ? chartTableHTML() : chartSVG()}</div><p class="muted" style="font-size:12px">${chartMode === 'demand' ? `Shaded band = range across scenarios. Plausible scenarios, not predictions.${r.live ? ` Curve drawn by code (D4, no AI) from ${r.kpis[1].value === 'Insufficient evidence' ? 'no sourced figure — so it stays flat with a wide band' : 'the sourced growth figure'}.` : ''}` : `Typical trajectory for someone entering at the low end of the range.${r.live ? ' Starts from live advertised pay (Adzuna).' : ''}`}</p>` +
-      (r.scenarios ? `<div class="row" style="font-size:13px;gap:16px"><span><b>Low:</b> ${esc(r.scenarios.low)}</span><span><b>Central:</b> ${esc(r.scenarios.central)}</span><span><b>High:</b> ${esc(r.scenarios.high)}</span></div>` : '') +
-      `<div class="two-col" style="margin-top:12px"><div class="panel"><h4>Macro drivers</h4><ul>${r.drivers.map((d) => `<li>${txt(d)}</li>`).join('')}</ul></div>` +
-      `<div class="panel"><h4>Disruption uncertainties</h4><ul>${r.uncertainties.map((d) => `<li>${txt(d)}</li>`).join('')}</ul></div></div></section>` +
-
-      `<section id="skills"><h2><span class="sec">C</span> Capability overlap</h2><p class="takeaway">${esc(r.takeaways.skills)}</p><div class="two-col">` +
-      `<div><h4>What you already bring</h4>${r.bring.length ? `<ul class="chip-row">${r.bring.map((b) => `<li class="chip prov-user">✓ ${esc(b.label)}</li>`).join('')}</ul>` : '<p class="muted">None of your confirmed capabilities map directly.</p>'}<p class="muted" style="font-size:12px">${P.provTag('user')} from your Reflection</p></div>` +
-      `<div><h4>What you’d build</h4><ul class="chip-row">${r.build.map((b) => `<li class="chip prov-ai">${esc(b.name)} <small>· ${b.effort === 'L' ? 'large' : b.effort === 'M' ? 'medium' : 'small'} effort</small></li>`).join('')}</ul><p class="muted" style="font-size:12px">${P.provTag('ai')} gap estimate — <a href="${P.url('pages/reflection.html')}">add a capability</a> if one’s missing</p></div></div></section>` +
-
-      `<section id="geography"><h2><span class="sec">D</span> Geographic demand</h2><p class="takeaway">${esc(r.takeaways.geography)}</p>` +
+      `<details class="ob-help"><summary>Show scenarios, drivers and uncertainties</summary><div class="ob-help-body">` +
+      (r.scenarios ? `<p style="font-size:13px"><b>Low:</b> ${esc(r.scenarios.low)}<br><b>Central:</b> ${esc(r.scenarios.central)}<br><b>High:</b> ${esc(r.scenarios.high)}</p>` : '') +
+      `<div class="two-col"><div><h4>Drivers</h4><ul>${r.drivers.map((d) => `<li>${txt(d)}</li>`).join('')}</ul></div>` +
+      `<div><h4>Uncertainties</h4><ul>${r.uncertainties.map((d) => `<li>${txt(d)}</li>`).join('')}</ul></div></div></div></details></section>` +
+      `<section id="geography"><h2>Where the jobs are</h2><p class="takeaway">${esc(r.takeaways.geography)}</p>` +
       (r.geoUnit ? `<p class="muted" style="font-size:12px">Live advertised listings by region (Adzuna India)</p>` : '') +
-      `<div class="bars">${Object.entries(r.geo).map(([city, v]) => `<div class="bar"><span>${esc(city)}</span><span class="track"><i style="width:${(v / maxGeo) * 100}%"></i></span><span>${Number(v).toLocaleString('en-IN')}</span></div>`).join('')}</div>` +
-      `<p style="font-size:13px"><b>Remote / hybrid:</b> ${esc(r.remoteNote)} ${P.citeChip(r.cites.geo)}</p></section>` +
+      `<div class="bars">${Object.entries(r.geo).slice(0, 6).map(([city, v]) => `<div class="bar"><span>${esc(city)}</span><span class="track"><i style="width:${(v / maxGeo) * 100}%"></i></span><span>${Number(v).toLocaleString('en-IN')}</span></div>`).join('')}</div>` +
+      `<p style="font-size:13px"><b>Remote / hybrid:</b> ${esc(r.remoteNote)} ${P.citeChip(r.cites.geo)}</p></section>` + next('hiring', 'Hiring & sources');
 
-      `<section id="tradeoffs"><h2><span class="sec">E</span> Trade-offs to weigh</h2><p class="takeaway">Both sides, side by side — the weighing is yours.</p>${P.tradeOff(r.bull.map(txt), r.bear.map(txt))}` +
-      (r.score.energyNotes.length ? `<p class="note" style="margin-top:10px">This role leans on ${esc(r.score.energyNotes.join(', '))}, which you marked as “good at, want less of”.</p>` : '') + `</section>` +
-
-      `<section id="employers"><h2><span class="sec">F</span> Employer mix &amp; credentials</h2>${r.employerUnit ? '<p class="muted" style="font-size:12px">Top advertisers right now (Adzuna India · listing count)</p>' : ''}<div class="bars">${r.employers.map(([n, v]) => `<div class="bar"><span>${esc(n)}</span><span class="track"><i style="width:${r.employerUnit ? (v / maxEmp) * 100 : v}%"></i></span><span>${r.employerUnit ? v : `${v}%`}</span></div>`).join('')}</div>` +
-      `<p style="font-size:13px"><b>Credential sensitivity:</b> ${{ degree: 'Degree often required', mixed: 'Mixed — helps but not always required', portfolio: 'Portfolio can replace a degree' }[r.credential]}. ${txt(r.credentialNote)} ${P.citeChip(r.cites.employers)}</p>` +
-      (r.listings && r.listings.length ? `<details><summary class="muted" style="font-size:13px">${r.listings.length} live listings (sample)</summary><ul class="src-list">${r.listings.map((j) => `<li><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a> · ${esc(j.company || '')} · ${esc(j.location || '')} <small class="muted">${esc(String(j.created || '').slice(0, 10))}</small></li>`).join('')}</ul></details>` : '') + `</section>` +
-
-      `<section id="similar"><h2><span class="sec">G</span> Similar roles</h2><p class="muted">Picked by similar day-to-day texture and theme ${P.provTag('ai')}</p><div class="sim-chips">${r.similar.map((s) =>
+    T.hiring = `<section id="employers"><h2>Who hires, and what they ask for</h2>` +
+      `<p class="takeaway">${{ degree: 'A degree is often required.', mixed: 'Credentials help, but aren’t always required.', portfolio: 'A portfolio can stand in for a degree.' }[r.credential]}</p><p style="font-size:13px">${txt(r.credentialNote)} ${P.citeChip(r.cites.employers)}</p>` +
+      (r.employerUnit ? '<p class="muted" style="font-size:12px">Top advertisers right now (Adzuna India · listing count)</p>' : '') +
+      `<div class="bars">${r.employers.slice(0, 5).map(([n, v]) => `<div class="bar"><span>${esc(n)}</span><span class="track"><i style="width:${r.employerUnit ? (v / maxEmp) * 100 : v}%"></i></span><span>${r.employerUnit ? v : `${v}%`}</span></div>`).join('')}</div>` +
+      (r.listings && r.listings.length ? `<details class="ob-help"><summary>${r.listings.length} live listings (sample)</summary><div class="ob-help-body"><ul class="src-list">${r.listings.map((j) => `<li><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a> · ${esc(j.company || '')} · ${esc(j.location || '')} <small class="muted">${esc(String(j.created || '').slice(0, 10))}</small></li>`).join('')}</ul></div></details>` : '') + `</section>` +
+      `<section id="similar"><h2>Similar roles</h2><p class="muted">Similar day-to-day texture and theme ${P.provTag('ai')}</p><div class="sim-chips">${r.similar.slice(0, 4).map((s) =>
         `<a class="sim-chip" href="${P.url(`pages/market-report.html?role=${s.role.id}`)}" data-open-role="${s.role.id}"><b>${esc(s.role.title)}</b><br><small>Ring ${s.score.ring} · Match ${P.formatMatch(s.score.match.overall).text} (AI est.) · ${s.score.newSkills} new skills</small></a>`).join('')}</div></section>` +
-      `<section id="sources"><h2><span class="sec">H</span> Sources</h2>` + (r.live
-        ? `<p class="muted" style="font-size:12px">Retrieved live for this report (Tavily web search + Adzuna India API). Claims whose source didn’t check out were dropped by code before you saw them — see the AI Inspector.</p><ul class="src-list">${live.sources.map((s) => `<li id="src-${esc(s.id)}"><span class="src-id">${esc(s.id)}</span><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a> <small class="muted">${esc(String(s.date || 'undated').slice(0, 10))}</small><br><small class="muted">${esc(String(s.snippet || '').slice(0, 220))}…</small></li>`).join('')}</ul>`
-        : `<p class="muted" style="font-size:13px">Prototype data only — build the live report to see real, linked sources.</p>`) + `</section>`;
+      `<section id="sources"><details class="ob-help"><summary>Sources (${r.live ? live.sources.length : 0})</summary><div class="ob-help-body">` + (r.live
+        ? `<p class="muted" style="font-size:12px">Retrieved live for this report (Tavily web search + Adzuna India API). Claims whose source didn’t check out were dropped by code before you saw them. See the AI Inspector.</p><ul class="src-list">${live.sources.map((s) => `<li id="src-${esc(s.id)}"><span class="src-id">${esc(s.id)}</span><a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a> <small class="muted">${esc(String(s.date || 'undated').slice(0, 10))}</small><br><small class="muted">${esc(String(s.snippet || '').slice(0, 220))}…</small></li>`).join('')}</ul>`
+        : `<p class="muted" style="font-size:13px">Prototype data only. Build the live report to see real, linked sources.</p>`) + `</div></details></section>`;
+
+    return `<div class="rp-tabs" role="tablist" aria-label="Report sections">${TABS.map(([id, l]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${tab === id}">${l}</button>`).join('')}</div>` +
+      `<div role="tabpanel" aria-label="${TABS.find(([id]) => id === tab)[1]}">${T[tab]}</div>`;
   }
 
   function msgHTML(m) {
@@ -250,9 +261,8 @@
 
   function render() {
     app.innerHTML = `<div class="rp-head" id="rp-head">${headHTML()}</div>` +
-      `<div class="rp-body ${chatMin ? 'chat-min' : ''}" id="rp-body"><nav class="rail" aria-label="Report sections">${SECTIONS.map(([id, l]) => `<a href="#${id}" data-sec="${id}">${l}</a>`).join('')}</nav>` +
+      `<div class="rp-body tabbed ${chatMin ? 'chat-min' : ''}" id="rp-body">` +
       `<article class="report" id="report">${reportHTML()}</article><aside id="chat-slot">${chatHTML()}</aside></div>`;
-    spy();
     scrollThread();
   }
 
@@ -260,7 +270,6 @@
     rep = overlay(AI.buildReport(roleId, P.state));
     document.getElementById('report').innerHTML = reportHTML();
     document.getElementById('rp-head').innerHTML = headHTML();
-    spy();
   }
   function rerenderChat() {
     document.getElementById('rp-body').classList.toggle('chat-min', chatMin);
@@ -268,18 +277,6 @@
     scrollThread();
   }
   function scrollThread() { const t = document.getElementById('thread'); if (t) t.scrollTop = t.scrollHeight; }
-
-  let observer = null;
-  function spy() {
-    if (observer) observer.disconnect();
-    const links = app.querySelectorAll('.rail a');
-    observer = new IntersectionObserver((entries) => {
-      entries.forEach((en) => {
-        if (en.isIntersecting) links.forEach((a) => a.classList.toggle('is-active', a.dataset.sec === en.target.id));
-      });
-    }, { rootMargin: '-140px 0px -60% 0px' });
-    app.querySelectorAll('.report section').forEach((s) => observer.observe(s));
-  }
 
   // D5 — research-partner chat: live RAG (report sources + fresh Tavily search → Gemini); curated mock fallback.
   function reportSummary() {
@@ -326,8 +323,8 @@
     if (t.closest('[data-live-refresh]')) { loadLive(true); return; }
     const q = t.closest('[data-ask]');
     if (q) { ask(q.dataset.ask); return; }
-    const a = t.closest('.rail a');
-    if (a) { e.preventDefault(); document.getElementById(a.dataset.sec).scrollIntoView({ behavior: 'smooth', block: 'start' }); history.replaceState(null, '', `#${a.dataset.sec}`); app.querySelectorAll('.rail a').forEach((x) => x.classList.toggle('is-active', x === a)); }
+    const tb = t.closest('[data-tab]');
+    if (tb) { tab = tb.dataset.tab; history.replaceState(null, '', `#${tab}`); rerenderReport(); window.scrollTo({ top: 0 }); const f = app.querySelector(`.rp-tabs [data-tab="${tab}"]`); if (f) f.focus(); }
   });
   app.addEventListener('submit', (e) => {
     if (e.target.id !== 'chat-form') return;
@@ -344,6 +341,5 @@
   });
 
   render();
-  if (location.hash) { const el = document.getElementById(location.hash.slice(1)); if (el) setTimeout(() => el.scrollIntoView(), 50); }
   if (!live) loadLive(false);
 })();

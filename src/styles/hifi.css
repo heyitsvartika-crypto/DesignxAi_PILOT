@@ -189,6 +189,29 @@ html[data-ui="hifi"] {
   & .energy button:hover { color: var(--ink); }
   & .energy button[aria-pressed="true"] { background: var(--raised-2); color: var(--ink); }
 
+  /* ---- Simplification pass ---- */
+  & .ob-single .ob-card { background: var(--paper); border: 0; border-radius: 14px; padding: 36px; }
+  & .ob-q { font-size: 28px; font-weight: 650; letter-spacing: -.02em; color: var(--ink); }
+  & .ob-hint { color: var(--ink-2); font-size: 15px; }
+  & .ob-help > summary { color: var(--ink-2); }
+  & .ob-help > summary:hover { color: var(--ink); }
+  & .ob-help-body { background: var(--bg-2); border-radius: var(--r-sm); padding: 14px 16px; }
+  & .ob-cons .lbl { color: var(--ink-2); font-weight: 500; }
+  & .opt-seg { background: var(--raised); border: 1.5px solid transparent; border-radius: 8px; color: var(--ink); }
+  & .opt-seg:hover { background: var(--raised-2); }
+  & .opt-seg[aria-pressed="true"] { border-color: var(--user); background: var(--user-bg); }
+  & .story-tab { background: transparent; border: 0; border-radius: 8px; color: var(--ink-2); }
+  & .story-tab:hover { background: var(--raised); color: var(--ink); }
+  & .story-tab[aria-selected="true"] { background: var(--raised); color: var(--ink); }
+  & .story-tab .gn { border-color: var(--line); }
+  & .story-q { font-size: 20px; font-weight: 600; color: var(--ink); }
+  & .need-bar span { background: var(--raised-2); }
+  & .need-bar span.on { background: var(--user); }
+  & .cap-row { background: var(--paper); border: 0; border-left: 3px solid var(--user); border-radius: 8px; padding: 10px 14px; }
+  & .cap-card.prov-ai { border: 1.5px dashed rgba(165, 152, 247, .55); }
+  & .cap-card .btn-yes { background: var(--user-bg); color: var(--ink); }
+  & .cap-why .why { color: var(--ink-3); }
+
   /* ------------------------------------------------------------- 03 Bubble Map */
   & .map-home { height: calc(100vh - 56px); }
   & .map-toolbar { background: var(--bg); border-bottom: 1px solid var(--line-2); padding: 10px 20px; gap: 10px; }
@@ -230,6 +253,9 @@ html[data-ui="hifi"] {
   & .drag-ghost { border-color: var(--accent); background: var(--accent-bg); color: var(--ink); }
   & .preview { padding: 16px 18px; width: 300px; }
   & .preview .foot { border-top-color: var(--line-2); }
+  & .map-intro .ob-help-body { background: rgba(0,0,0,.25); padding: 10px 12px; }
+  & .pv-more > summary { color: var(--ink-3); }
+  & .pv-more > summary:hover { color: var(--ink); }
   & .list-view table { background: var(--paper); border-radius: var(--r); overflow: hidden; }
   & .list-view th, & .list-view td { border-bottom-color: var(--line-2); padding: 12px 14px; }
   & .list-view th button { color: var(--ink-2); }
@@ -268,6 +294,13 @@ html[data-ui="hifi"] {
   & .msg td { border-color: var(--line); }
   /* audit #12: collapsed chat is an obvious floating button, not a vertical strip */
   & .rp-body.chat-min { grid-template-columns: 170px minmax(0, 1fr) 0; }
+  & .rp-body.tabbed.chat-min { grid-template-columns: minmax(0, 1fr) 0; }
+  & .rp-tabs { top: 128px; background: var(--paper); border-radius: 12px; padding: 4px; margin-bottom: 4px; }
+  & .rp-tabs button { background: transparent; border: 0; border-radius: 9px; color: var(--ink-2); font-weight: 500; padding: 10px 12px; }
+  & .rp-tabs button:hover { color: var(--ink); background: var(--raised); }
+  & .rp-tabs button[aria-selected="true"] { background: var(--raised-2); color: var(--ink); font-weight: 600; }
+  & .report section:last-of-type { border-bottom: 0; }
+  & .rp-next { border-top: 0; }
   & .chat-min-btn {
     position: fixed; right: 24px; bottom: 24px; z-index: 35; writing-mode: horizontal-tb; width: auto; height: auto;
     background: var(--raised); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 11px 18px;
@@ -361,6 +394,12 @@ html[data-ui="hifi"] {
   & .phase .gr { background: var(--fill); border-radius: var(--r-sm); color: var(--ink-2); }
   & .step-card { background: var(--paper); border-radius: var(--r); padding: 14px; }
   & .step-card .st-title { font-size: 14px; font-weight: 600; }
+  & .step-card .st-head .prov-tag { font-size: 11px; }
+  & .step-card .st-lock { padding: 3px 10px; font-size: 12px; }
+  & .step-card .st-lock[aria-pressed="true"] { background: var(--user-bg); color: var(--ink); }
+  & .st-toggle { color: var(--ink-3); }
+  & .st-more { border-top-color: var(--line-2); }
+  & .step-card.is-open { box-shadow: 0 0 0 1px var(--line); }
   & .step-card .st-title[contenteditable="true"] { background: var(--bg-2); outline-color: var(--accent); }
   & .step-card .changed { background: rgba(223, 171, 78, .14); color: var(--warn); border: 0; border-radius: 5px; }
   & .totals b { font: 650 22px/1.25 var(--font); letter-spacing: -.02em; }

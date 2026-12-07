@@ -1,4 +1,5 @@
-/* Stage 05B — Co-Design Roadmap: live constraint ripple, lock / edit / swap, notes, print export. */
+/* Stage 05B — Co-Design Roadmap: live constraint ripple, lock / edit / swap, notes, print export.
+ * Steps are compact rows; one opens at a time for its detail and secondary actions (docs/SIMPLIFICATION.md). */
 (function () {
   'use strict';
   const P = window.PIVOT;
@@ -13,6 +14,7 @@
 
   const rm = () => { const s = P.state; s.roadmap[roleId] = s.roadmap[roleId] || { locks: {}, edits: {}, swaps: {} }; return s.roadmap[roleId]; };
   let prev = null;          // previous computed plan (for ripple highlighting)
+  let openStep = null;      // key of the step whose details are expanded
   let lastChange = null;    // label of the constraint that just changed
   let editing = null;
 
@@ -166,17 +168,20 @@
     const cls = s.prov === 'ai' ? 'prov-ai' : 'prov-user';
     const changed = prevStep && !s.locked && prevStep.title !== s.title && lastChange;
     const isEditing = editing === s.key;
-    return `<div class="step-card ${cls}" data-step="${s.key}">` +
-      `<div class="row">${s.locked ? P.provTag('user').replace('Confirmed by you', 'Locked by you') : s.prov === 'edited' ? P.provTag('edited') : P.provTag('ai')}` +
-      (changed ? `<span class="changed">↻ updated for ${esc(lastChange)}</span>` : '') + `</div>` +
+    const open = isEditing || openStep === s.key || busyKeys.has(s.key);
+    const meta = `${s.hrs ? `${s.hrs} hrs` : 'within programme'} · ${money(s.cost || 0)}`;
+    return `<div class="step-card ${cls}${open ? ' is-open' : ''}" data-step="${s.key}">` +
+      `<div class="row st-head">${s.locked ? P.provTag('user').replace('Confirmed by you', 'Locked') : s.prov === 'edited' ? P.provTag('edited') : P.provTag('ai')}` +
+      (changed ? `<span class="changed">↻ updated</span>` : '') + `<span class="spacer"></span>` +
+      (isEditing ? '' : `<button type="button" class="btn sm st-lock" data-lock="${s.key}" aria-pressed="${!!s.locked}">${s.locked ? 'Unlock' : 'Lock'}</button>`) + `</div>` +
       `<div class="st-title" ${isEditing ? 'contenteditable="true"' : ''} data-title="${s.key}">${esc(s.title)}</div>` +
-      `<dl><dt>Tests</dt><dd>${esc(s.tests)}</dd><dt>Effort</dt><dd>${s.hrs ? `${s.hrs} hrs` : 'within programme'}</dd><dt>Cost</dt><dd>${money(s.cost || 0)}</dd><dt>Needs</dt><dd>${esc(s.prereq)}</dd></dl>` +
+      `<button type="button" class="st-toggle" data-open="${s.key}" aria-expanded="${open}"><span>${meta}</span><span>${open ? 'Less ▴' : 'Details ▾'}</span></button>` +
+      (open ? `<div class="st-more"><dl><dt>Tests</dt><dd>${esc(s.tests)}</dd><dt>Effort</dt><dd>${s.hrs ? `${s.hrs} hrs` : 'within programme'}</dd><dt>Cost</dt><dd>${money(s.cost || 0)}</dd><dt>Needs</dt><dd>${esc(s.prereq)}</dd></dl>` +
       `<div class="caveat">▼ ${esc(s.caveat)}</div>` +
       (s.locked && s.aiNow && s.aiNow !== s.title ? `<p class="muted" style="font-size:11px;margin:4px 0 0">AI would now suggest “${esc(s.aiNow)}” — kept yours because it’s locked.</p>` : '') +
       `<div class="row" style="margin-top:6px">` +
       (isEditing ? `<button type="button" class="btn sm" data-edit-save="${s.key}">Save</button><button type="button" class="btn sm" data-edit-cancel>Cancel</button>`
-        : `<button type="button" class="btn sm" data-lock="${s.key}">${s.locked ? 'Unlock' : '🔒 Lock'}</button>` +
-          `<button type="button" class="btn sm" data-edit="${s.key}" ${s.locked ? 'disabled' : ''}>✎ Edit</button>` +
+        : `<button type="button" class="btn sm" data-edit="${s.key}" ${s.locked ? 'disabled' : ''}>✎ Edit</button>` +
           `<button type="button" class="btn sm" data-swap="${s.key}" ${s.locked || s.altCount < 2 ? 'disabled' : ''}>⇄ Swap${s.altCount > 1 ? ` (${(s.altIdx || 0) + 1}/${s.altCount})` : ''}</button>` +
           (s.prov === 'edited' ? `<button type="button" class="link-btn" data-revert="${s.key}">revert to AI</button>` : '') +
           (LIVE && !s.locked ? `<button type="button" class="btn sm" data-f3="${s.key}" title="F3 · ask the AI for a genuinely different way to reach the same goal" ${busyKeys.has(s.key) ? 'disabled' : ''}>✦ New idea</button>` : '') +
@@ -184,7 +189,7 @@
       `</div>` +
       (busyKeys.has(s.key) ? P.aiWorking('F3', 'Working on this step…') : '') +
       (rm().res && rm().res[s.key] ? (rm().res[s.key].length ? `<ul class="src-list" style="margin-top:6px">${rm().res[s.key].map((x) => `<li><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a></li>`).join('')}</ul><small class="muted">F4 · web search (Tavily) — check that it really is free</small>` : `<small class="muted">No free resources found${rm().res[s.key].failed ? ' (search unavailable — add a Tavily key)' : ''}.</small>`) : '') +
-      `</div>`;
+      `</div>` : '') + `</div>`;
   }
 
   function render() {
@@ -193,22 +198,20 @@
     const caps = AI.confirmedCaps(P.state);
     const prevPh = prev ? prev.phases : null;
     app.innerHTML = `<a class="crumb" href="${P.url(`pages/simulation.html?role=${roleId}`)}">← Back to ${esc(role.title)} simulation</a>` +
-      `<div class="stage-head"><span class="stage-num">05B</span><div><span class="draft-badge">DRAFT v0.1 · WORK IN PROGRESS — CO-DESIGN WITH AI</span>` +
-      `<h1 style="margin-top:8px">Your draft route into ${esc(role.title)}</h1><p>A starting draft shaped around your real life — toggle your constraints below and lock only the steps that feel right. Nothing is final until you lock it.</p></div></div>` +
+      `<div class="stage-head"><div><span class="draft-badge">Draft for your review</span>` +
+      `<h1 style="margin-top:8px">Your draft route into ${esc(role.title)}</h1><p>Four phases, shaped around your time and budget. Lock the steps that feel right — nothing is final until you do.</p></div></div>` +
       f1Banner() +
-      `<div class="row" style="justify-content:space-between"><p style="margin:0"><b>${plan.locked} of ${plan.total} steps confirmed by you</b></p>` +
-      `<div class="legend-prov">${P.provTag('ai')} AI draft ${P.provTag('user').replace('Confirmed by you', 'Locked by you')} never overwritten ${P.provTag('edited')} your wording</div></div>` +
-      `<div class="panel cstrip" aria-label="Constraints"><div><span class="lbl">Time commitment</span>${seg('hours', { 8: 'Keep job · 8 hrs/wk', 15: 'Part-time · 15', 40: 'Full-time' }, c.hours)}</div>` +
-      `<div><span class="lbl">Budget &amp; route</span>${seg('budget', L.budget, c.budget)}</div><div><span class="lbl">Target market</span>${seg('geo', L.geo, c.geo)}</div></div>` +
-      (lastChange ? `<p class="note">Recalculated for <b>${esc(lastChange)}</b>. Highlighted steps changed; locked steps were kept exactly as you locked them.</p>` : '') +
+      `<div class="panel cstrip" aria-label="Constraints"><div><span class="lbl">Time</span>${seg('hours', { 8: 'Keep job · 8 hrs/wk', 15: 'Part-time · 15', 40: 'Full-time' }, c.hours)}</div>` +
+      `<div><span class="lbl">Budget &amp; route</span>${seg('budget', L.budget, c.budget)}</div><div><span class="lbl">Where</span>${seg('geo', L.geo, c.geo)}</div></div>` +
+      (lastChange ? `<p class="note">Recalculated for <b>${esc(lastChange)}</b>. Steps marked ↻ changed; locked steps stayed as you locked them.</p>` : '') +
       `<div class="totals" style="margin-bottom:16px"><div><small class="muted">Total duration</small><b>${plan.totalWeeks} weeks (≈ ${Math.round(plan.totalWeeks / 4.33)} months)</b>${prev && prev.totalWeeks !== plan.totalWeeks ? `<small class="muted">was ${prev.totalWeeks} wks</small>` : ''}</div>` +
-      `<div><small class="muted">Est. out-of-pocket</small><b>${money(plan.totalCost)}</b></div><div><small class="muted">Pace</small><b>${c.hours} hrs / week</b></div>` +
-      `<div><small class="muted">Built from</small><b>${plan.gaps.length} skill gaps</b><small class="muted">from the ${esc(role.title)} report</small></div></div>` +
-      `<p class="muted" style="font-size:12px;margin-top:-8px">This covers preparation up to applying. The job search itself typically adds 3–6 months, which is why the report’s pivot-time estimate is longer.</p>` +
+      `<div><small class="muted">Est. out-of-pocket</small><b>${money(plan.totalCost)}</b></div>` +
+      `<div><small class="muted">Built from</small><b>${plan.gaps.length} skill gaps</b><small class="muted">from the ${esc(role.title)} report</small></div><div><small class="muted">Locked by you</small><b>${plan.locked} of ${plan.total} steps</b></div></div>` +
+      `<p class="muted" style="font-size:12px;margin-top:-8px">Covers preparation up to applying; the job search usually adds 3–6 months.</p>` +
       `<div class="phases">${plan.phases.map((ph, i) => {
         const pp = prevPh && prevPh[i];
         return `<div class="phase"><div class="pn">${ph.n}</div><h3>${esc(ph.title)}</h3><div class="when">${when(ph)} · ${ph.weeks} wks${pp && pp.weeks !== ph.weeks ? `<span class="was">${pp.weeks} wks</span>` : ''}</div>` +
-          `${ph.floored ? `<div class="muted" style="font-size:11px">Paced by other people’s calendars, not your hours</div>` : ""}<div class="gr">▲ ${esc(ph.gain)}<br>▼ ${esc(ph.risk)}</div>` +
+          `${ph.floored ? `<div class="muted" style="font-size:11px">Paced by other people’s calendars, not your hours</div>` : ""}<button type="button" class="gr" data-gr aria-expanded="false" title="Show the full gain and risk"><span>▲ ${esc(ph.gain)}</span><span>▼ ${esc(ph.risk)}</span></button>` +
           ph.steps.map((s, j) => stepHTML(s, pp && pp.steps[j])).join('') + `</div>`;
       }).join('')}</div>` +
       `<div class="rm-foot"><div class="panel"><h3>Co-design notes <small class="muted">— yours; the AI never rewrites these</small></h3>` +
@@ -232,6 +235,10 @@
       P.update((s) => { s.constraints[k] = val; }); // P.on → render (ripple)
       return;
     }
+    const gr = t.closest('[data-gr]');
+    if (gr) { const x = gr.getAttribute('aria-expanded') !== 'true'; gr.setAttribute('aria-expanded', String(x)); return; }
+    const op = t.closest('[data-open]');
+    if (op) { const k = op.dataset.open; openStep = openStep === k ? null : k; lastChange = null; render(); const f = app.querySelector('[data-open="' + k + '"]'); if (f) f.focus(); return; }
     const lk = t.closest('[data-lock]');
     if (lk) {
       const key = lk.dataset.lock;

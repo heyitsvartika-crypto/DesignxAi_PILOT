@@ -184,12 +184,13 @@
     preview.innerHTML = `<p class="wire-label">Ring ${sc.ring} · ${D.rings[sc.ring].name} ${P.provTag('ai')}</p><h3>${esc(n.p.title)}</h3>` +
       `<dl><dt>Match Signal</dt><dd>${P.matchSignal(sc.match, { compact: true })}</dd>` +
       `<dt>Market size</dt><dd>${D.marketLabels[n.p.market]}${n.p.marketSource === 'adzuna' ? ` · ${Number(n.p.marketCount).toLocaleString('en-IN')} live listings` : ''} ${P.citeChip(marketCite(n.p))}</dd>` +
-      `<dt>New skills</dt><dd>${sc.newSkills} (${sc.reusePct}% of what you bring reused)</dd>` +
+      `<dt>New skills</dt><dd>${sc.newSkills} · reuses ${sc.reusePct}% of yours</dd>` +
       `<dt>Trade-off</dt><dd>${esc(n.p.tradeOff)}</dd>` +
-      `<dt>Connected via</dt><dd>${n.p.connectedText ? `${esc(n.p.connectedText)}` : `${sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small>`}</dd></dl>` +
+      `</dl>` +
       (sc.energyNotes.length ? `<p class="note">Relies on ${esc(sc.energyNotes.join(', '))}, which you said you want less of.</p>` : '') +
-      `<div class="row"><button type="button" class="btn sm" data-open-role="${n.p.id}">Open market report →</button><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button></div>` +
-      `<p class="foot">Size = market size, not personal fit · ${n.p.ai ? `role & text by AI · size ${n.p.marketSource === 'adzuna' ? 'from live job data' : 'is an AI estimate'}` : 'all figures illustrative'}</p>`;
+      `<div class="row"><button type="button" class="btn sm" data-open-role="${n.p.id}">Explore this role →</button><button type="button" class="btn sm" data-save="${n.p.id}">${P.isSaved(n.p.id) ? '★ Saved' : '☆ Save'}</button></div>` +
+      `<details class="pv-more"><summary>Why it’s here</summary><p>Connected via ${n.p.connectedText ? esc(n.p.connectedText) : sc.connectedVia.length ? esc(sc.connectedVia.join(', ')) : '<i>no direct overlap — a deep pivot</i>'} <small>(for review)</small></p>` +
+      `<p class="foot">Size = market size, not personal fit · ${n.p.ai ? `role & text by AI · size ${n.p.marketSource === 'adzuna' ? 'from live job data' : 'is an AI estimate'}` : 'all figures illustrative'}</p></details>`;
     preview.hidden = false;
     const sx = n.x * view.k + view.x; const sy = n.y * view.k + view.y;
     const W = stage.clientWidth; const H = stage.clientHeight;
