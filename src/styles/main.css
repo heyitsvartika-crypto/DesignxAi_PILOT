@@ -428,3 +428,15 @@ button.gr { display: block; width: 100%; text-align: left; border: 0; font: inhe
 button.gr span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 button.gr span + span { margin-top: 4px; }
 button.gr[aria-expanded="true"] span { -webkit-line-clamp: unset; display: block; }
+
+/* Reflection — writing coach (always visible, updates while typing) */
+.coach { margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.coach-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 14px; }
+.coach-head .muted { font-size: 12px; }
+.coach-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; }
+.coach-list li { display: flex; gap: 8px; font-size: 13px; line-height: 1.4; }
+.coach-list .coach-mark { width: 16px; flex: none; color: var(--ink-2); }
+.coach-list li.is-ok .coach-mark { color: var(--user); font-weight: 700; }
+.coach-list li.is-ok b { color: var(--ink-2); font-weight: 500; }
+.coach-ai { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; }
+@media (max-width: 720px) { .coach-list { grid-template-columns: 1fr; } }

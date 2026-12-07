@@ -36,22 +36,16 @@
 
   // ---------- State ----------
 
-  function sampleCaps() {
-    const story = D.sampleStories[0].text;
-    return AI.extractCapabilities(story).slice(0, 6).map((c, i) => ({
-      id: `sample-${i}`, capId: c.capId, label: c.label, origLabel: c.label,
-      status: 'confirmed', source: 'ai', evidence: c.evidence, phrase: c.phrase, storyIdx: 0, sample: true,
-    }));
-  }
-
+  // A fresh visitor starts with nothing filled in: no sample persona, no stories, no capabilities, no priorities.
+  // The Adi sample stays reachable only on purpose: "Use a sample story" in Reflection, or "Load demo journey".
   function defaults() {
     return {
-      isSample: true, // Adi, concept-film persona, until the user completes Onboarding/Reflection
+      isSample: false,
       onboarded: false,
-      intent: { context: null, clarity: null, urgency: null, currentRole: '', years: '', story: '', priorities: ['Impact', 'Income'], chips: [], skipped: {}, curiousRole: null, mode: 'explorer' },
+      intent: { context: null, clarity: null, urgency: null, currentRole: '', years: '', story: '', priorities: [], chips: [], skipped: {}, curiousRole: null, mode: 'explorer' },
       constraints: { hours: 8, budget: 'low-cost', geo: 'india-metro' },
-      stories: [D.sampleStories[0].text, '', ''],
-      capabilities: sampleCaps(),
+      stories: ['', '', ''],
+      capabilities: [],
       energy: {},
       exploredRoles: [], shortlist: [], lastRole: null, directionRole: null,
       quiz: {}, tonePrefs: {}, roadmap: {}, notes: '', visited: [], board: {}, map: null,
@@ -64,7 +58,16 @@
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return base;
-      return Object.assign(base, JSON.parse(raw));
+      const saved = JSON.parse(raw);
+      // Browsers that visited before the fresh-start change still carry the old auto-seeded Adi sample:
+      // drop its stories and capabilities (anything the person typed themselves is kept).
+      if (saved.isSample && (saved.capabilities || []).some((c) => c.sample)) {
+        delete saved.stories;
+        delete saved.capabilities;
+        delete saved.aiMap;
+        saved.isSample = false;
+      }
+      return Object.assign(base, saved);
     } catch (e) {
       return base;
     }

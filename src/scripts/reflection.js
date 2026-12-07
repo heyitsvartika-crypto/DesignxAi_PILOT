@@ -41,6 +41,62 @@
     return `<div class="story-preview"><span class="wire-label">Evidence for “${esc(h.label)}”</span><br>${esc(text.slice(0, idx))}<mark>${esc(text.slice(idx, idx + h.phrase.length))}</mark>${esc(text.slice(idx + h.phrase.length))}</div>`;
   }
 
+  // ---------- Writing coach: always visible, updates as you type ----------
+  // Two layers. (1) An instant checklist, rule-based, re-scored on every keystroke (free, no waiting).
+  // (2) Follow-up questions from the AI (B2), asked once you pause and have written enough; they refresh
+  //     as the story grows. Both only ask questions — they never write the story for you.
+  const coachTimer = {};
+  const coachBusy = new Set();
+  const coachAsked = {}; // story index → text the AI questions were based on
+  const wordsIn = (t) => String(t).trim().split(/\s+/).filter(Boolean).length;
+  function coachChecks(text) {
+    const t = ` ${String(text).toLowerCase()} `;
+    const words = wordsIn(text);
+    const we = (t.match(/\bwe\b/g) || []).length;
+    const me = (t.match(/\b(i|i'm|i’m|i've|i’ve|my|me)\b/g) || []).length;
+    return [
+      { ok: words >= 40, label: 'Enough detail', ask: words ? `${words} words so far — aim for 3–5 sentences (about 40+ words).` : 'Start with what happened. 3–5 sentences is plenty.' },
+      { ok: me > 0 && we <= me + 1, label: 'Your part, not the team’s', ask: we > me + 1 ? 'You mostly wrote “we” — what did you do yourself?' : 'Say what you did, in the first person (“I…”).' },
+      { ok: /team|stakeholder|vendor|client|customer|union|boss|manager|colleague|staff|leadership|trustee|patient|parents?|students?|residents?|partners?|finance|board/.test(t), label: 'Who you brought along', ask: 'Who did you have to convince or work with, and how?' },
+      { ok: /\d|%|reduced|increased|dropped|grew|saved|cut |improv|faster|fewer|halved|doubled|on time|stopped|started|launched/.test(t), label: 'What changed', ask: 'What was different afterwards? A number, a reaction, anything you noticed.' },
+    ];
+  }
+  function coachHTML(i) {
+    const text = P.state.stories[i] || '';
+    const checks = coachChecks(text);
+    const done = checks.filter((c) => c.ok).length;
+    const q = probes[i] || [];
+    const enough = wordsIn(text) >= 20;
+    return `<div class="coach-head"><b>Writing coach</b><span class="muted">${done}/${checks.length} · updates as you write</span></div>` +
+      `<ul class="coach-list">${checks.map((c) => `<li class="${c.ok ? 'is-ok' : ''}"><span class="coach-mark" aria-hidden="true">${c.ok ? '✓' : '○'}</span><span><b>${c.label}</b>${c.ok ? '' : `<br><span class="muted">${esc(c.ask)}</span>`}</span></li>`).join('')}</ul>` +
+      `<div class="coach-ai">${P.provTag('ai')} <span class="muted">${coachBusy.has(i) ? 'Reading what you wrote…' : !enough ? 'Questions tailored to your story appear once you’ve written a couple of sentences.' : q.length ? 'Questions about your story:' : 'Pause for a moment and the AI will ask a follow-up.'}</span>` +
+      (enough && q.length ? q.map((x) => `<p class="probe prov-ai">${esc(x)}</p>`).join('') : '') + `</div>`;
+  }
+  function refreshCoach(i) {
+    const el = app.querySelector(`[data-coach="${i}"]`);
+    if (el) el.innerHTML = coachHTML(i);
+  }
+  function scheduleCoach(i) {
+    clearTimeout(coachTimer[i]);
+    refreshCoach(i);
+    const text = P.state.stories[i] || '';
+    if (wordsIn(text) < 20) return;
+    coachTimer[i] = setTimeout(async () => {
+      const now = P.state.stories[i] || '';
+      const prev = coachAsked[i] || '';
+      if (now === prev || Math.abs(wordsIn(now) - wordsIn(prev)) < 6) return; // only re-ask when the story has grown
+      coachAsked[i] = now;
+      coachBusy.add(i); refreshCoach(i);
+      const known = caps().filter((c) => c.storyIdx === i).map((c) => c.label);
+      const pr = LIVE
+        ? await LIVE.attempt('B2', () => LIVE.ai('B2', { story: now, capabilities: known }).then((d) => d.questions || []), () => AI.probes(now))
+        : { data: AI.probes(now) };
+      coachBusy.delete(i);
+      if (pr.data && pr.data.length) probes[i] = pr.data.slice(0, 3);
+      refreshCoach(i);
+    }, 1600);
+  }
+
   function storiesHTML() {
     const i = active; const p = PROMPTS[i];
     const done = (k) => (P.state.stories[k] || '').trim().length > 10;
@@ -51,7 +107,7 @@
       `<select data-sample="${i}" class="sample-select" aria-label="Use a sample story"><option value="">Use a sample story…</option>${D.sampleStories.map((x, k) => `<option value="${k}">${esc(x.persona)}</option>`).join('')}</select></div>` +
       (draftingIdx.has(i) ? P.aiWorking('B1', 'Reading your story and quoting the evidence…') : '') +
       (notes[i] ? `<p class="muted" style="font-size:13px;margin-top:8px">${esc(notes[i])} ${LIVE && liveBy[i] != null ? LIVE.poweredBy('B1', liveBy[i]) : ''}</p>` : '') +
-      (probes[i] && probes[i].length ? `<details class="ob-help"><summary>The AI has ${probes[i].length} follow-up question${probes[i].length > 1 ? 's' : ''} for this story</summary><div class="ob-help-body">${probes[i].map((q) => `<p class="probe prov-ai">${esc(q)}</p>`).join('')}</div></details>` : '') +
+      `<div class="coach" data-coach="${i}" aria-live="polite">${coachHTML(i)}</div>` +
       `<div data-preview="${i}">${storyPreview(i)}</div>` +
       (i < 2 ? `<div class="row" style="margin-top:16px"><span class="spacer"></span><button type="button" class="link-btn" data-story-tab="${i + 1}">Next story →</button></div>` : '') + `</div>`;
   }
@@ -262,6 +318,7 @@
     const i = e.target.dataset.story;
     if (i == null) return;
     P.update((s) => { s.stories[Number(i)] = e.target.value; });
+    scheduleCoach(Number(i));
   });
 
   app.addEventListener('change', (e) => {

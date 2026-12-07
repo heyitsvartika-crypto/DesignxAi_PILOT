@@ -450,7 +450,8 @@
     const el2 = document.getElementById('sample-banner');
     let html = aiBar();
     const cur = st.intent && st.intent.curiousRole && P.roleById(st.intent.curiousRole);
-    if (st.isSample) html += `<div class="sample-banner"><span class="prov-tag tag-sample">Sample</span> This map is built from Adi’s sample profile. <a href="${P.url('pages/onboarding.html')}">Start your own →</a></div>`;
+    if (!AI.confirmedCaps(st).length) html += `<div class="sample-banner"><span class="prov-tag tag-sample">Example</span> Nothing here is built from you yet — these are example roles. <a href="${P.url('pages/onboarding.html')}">Start with your own story →</a></div>`;
+    else if (st.isSample) html += `<div class="sample-banner"><span class="prov-tag tag-sample">Sample</span> This map is built from a sample profile. <a href="${P.url('pages/onboarding.html')}">Start your own →</a></div>`;
     else if (cur && D.professions.includes(cur)) html += `<div class="sample-banner">You mentioned <b>${esc(cur.title)}</b> in onboarding. <button type="button" class="link-btn" data-jump="${cur.id}">Show it on the map</button></div>`;
     el2.innerHTML = html;
   }
@@ -475,6 +476,13 @@
   });
 
   window.addEventListener('resize', () => { if (mode === 'map') applyView(); });
+
+  // A brand-new visitor has no strengths yet, so there is no map of theirs to show: start them at Onboarding.
+  // (index.html?example=1 still shows the example map, with an "Example" banner.)
+  if (!P.state.onboarded && !AI.confirmedCaps(P.state).length && !P.params.get('example')) {
+    location.replace(P.url('pages/onboarding.html'));
+    return;
+  }
 
   // initial view: restore, or fit; ?focus=role recentres on that role (return from Report)
   const saved = P.state.map;

@@ -70,7 +70,7 @@
       const data = await liveFn();
       return { data, live: true };
     } catch (e) {
-      const reason = e.offline ? 'Offline mode selected' : e.noKey ? `Missing API key — ${e.message}` : e.message;
+      const reason = e.offline ? 'Offline mode selected' : e.noKey ? `AI isn’t connected on this server (no API key set) — ${e.message}` : e.message;
       fallbackEntry(id, reason);
       let data = null;
       try { data = fallbackFn ? await fallbackFn() : null; } catch (err) { data = null; }

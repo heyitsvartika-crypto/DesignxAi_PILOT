@@ -205,6 +205,8 @@ html[data-ui="hifi"] {
   & .story-tab[aria-selected="true"] { background: var(--raised); color: var(--ink); }
   & .story-tab .gn { border-color: var(--line); }
   & .story-q { font-size: 20px; font-weight: 600; color: var(--ink); }
+  & .coach { background: var(--bg-2); border: 0; border-radius: var(--r-sm); padding: 14px 16px; }
+  & .coach-ai { border-top-color: var(--line-2); }
   & .need-bar span { background: var(--raised-2); }
   & .need-bar span.on { background: var(--user); }
   & .cap-row { background: var(--paper); border: 0; border-left: 3px solid var(--user); border-radius: 8px; padding: 10px 14px; }
